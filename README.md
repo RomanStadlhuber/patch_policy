@@ -88,11 +88,19 @@ patch_policy_datasets/
 
 > **Note:** The `.pth`/`.npy`/`.pkl` files are loaded with `torch.load` / `numpy`, which unpickle data. Only use datasets you trust.
 
-### How a dataset is stored for training
+### How a dataset is cached for training
 
 > **Fork Note:** This storage format is an addition of this fork.
 
-A robot episode is a recording over time. Each timestep has a camera image, an action, and
+To speed up the load times of datasets with original arbitrary shape, each dataset class in [`datasets/`](./datasets/)
+inherits from `TrajectoryDataset` and implements `get_frames`, which retuns the expected cache format.
+See also [`template.py`](./datasets/template.py) which acts as a starting point for adding a new dataset.
+
+So when a new dataset is loaded for the first time, and `train_policy` is invoked with `use_file_cache=True`,
+the `FileEmbeddingDataset` class will go over each `sample in dataset` through `dataset.__get_item__(i)` and
+build the cache before the first training run, as well as reusing the cache for later training runs.
+
+Each timestep in the dataset has a camera image, an action, and
 sometimes a goal or the robot state. We split this recording by modality, with one file for each:
 
 - **`obs.dat`**: the images, already encoded into ViT patch features: `(N, views, patches, features)`
@@ -105,10 +113,10 @@ padding, so these files do not show where an episode starts or ends. **`index.pt
 
 ```
               episode 0      episode 1            episode 2
-obs.dat    [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
-action.pt  [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
-goal.pt    [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
-             ^              ^                    ^
+obs.dat      [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+action.pt    [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+goal.pt      [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+               ^              ^                    ^
 index.pt
   offsets      0              4                    10       first row of each episode
   seq_lengths  4              6                    3        number of timesteps
@@ -117,16 +125,11 @@ index.pt
 To find timestep 2 of episode 1, look up its offset and add the timestep: `4 + 2 = 6`.
 Row 6 is that moment in every file.
 
-`obs.dat` is too large to load into RAM at once (16 GB for Cube). Every row has the same size in bytes,
-so the row number from `index.pt` also gives the position in the file. `os.pread` then reads only
-the rows of the current batch from disk. Small files such as `action.pt` are loaded whole.
+Observations are ViT encodings and usually too large to go into RAM at once.
+As such, for each batch during training, the relevant frames encodings are read form
+`obs.dat` through `os.pread` which is pointed to the right offset using `index.pt`.<br/>
 
-**Where the files come from:** you do not prepare them. Training creates them from the raw dataset if
-the config sets `precompute_embeddings: true` and `embedding_cache: file` (see `train_cube_diffusion_1gpu`).
-The first run encodes all images once and writes the files to `<dataset_root>/embedding_cache/<key>/`.
-Later runs with the same dataset and encoder reuse them.
-
-**When you add a modality or change its shape:**
+#### Adding or changing the shape of a modailty
 
 1. Return it from `get_frames` in the dataset class.
 2. Delete the old folder in `embedding_cache/`. The next run creates it again.
