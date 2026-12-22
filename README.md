@@ -9,9 +9,6 @@
 
 This repo contains code for training and reproducing sim environment experiments across four simulation environments: Push-T, Block Pushing, LIBERO Goal, and Cube.
 
-> **Fork Note:** I have extended this repository to load and interact with the environments from a custom simulator.
-> This simulator will not be provided.
-
 ## Getting Started
 
 1. [Setup](#setup)
@@ -90,6 +87,54 @@ patch_policy_datasets/
 ```
 
 > **Note:** The `.pth`/`.npy`/`.pkl` files are loaded with `torch.load` / `numpy`, which unpickle data. Only use datasets you trust.
+
+### How a dataset is cached for training
+
+> **Fork Note:** This storage format is an addition of this fork.
+
+To speed up the load times of datasets with original arbitrary shape, each dataset class in [`datasets/`](./datasets/)
+inherits from `TrajectoryDataset` and implements `get_frames`, which retuns the expected cache format.
+See also [`template.py`](./datasets/template.py) which acts as a starting point for adding a new dataset.
+
+So when a new dataset is loaded for the first time, and `train_policy` is invoked with `use_file_cache=True`,
+the `FileEmbeddingDataset` class will go over each `sample in dataset` through `dataset.__get_item__(i)` and
+build the cache before the first training run, as well as reusing the cache for later training runs.
+
+Each timestep in the dataset has a camera image, an action, and
+sometimes a goal or the robot state. We split this recording by modality, with one file for each:
+
+- **`obs.dat`**: the images, already encoded into ViT patch features: `(N, views, patches, features)`
+- **`action.pt`**: the robot actions: `(N, action_dim)`
+- **`goal.pt`**: what the policy is conditioned on. Tasks without a goal store a dummy `1`, which the policy ignores.
+- **`state.pt`** (optional): proprioception, such as joint angles or the gripper pose
+
+`N` is the number of timesteps in the **whole dataset**. All episodes are joined end to end, without
+padding, so these files do not show where an episode starts or ends. **`index.pt`** stores that:
+
+```
+              episode 0      episode 1            episode 2
+obs.dat      [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+action.pt    [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+goal.pt      [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+               ^              ^                    ^
+index.pt
+  offsets      0              4                    10       first row of each episode
+  seq_lengths  4              6                    3        number of timesteps
+```
+
+To find timestep 2 of episode 1, look up its offset and add the timestep: `4 + 2 = 6`.
+Row 6 is that moment in every file.
+
+Observations are ViT encodings and usually too large to go into RAM at once.
+As such, for each batch during training, the relevant frames encodings are read form
+`obs.dat` through `os.pread` which is pointed to the right offset using `index.pt`.<br/>
+
+#### Adding or changing the shape of a modailty
+
+1. Return it from `get_frames` in the dataset class.
+2. Delete the old folder in `embedding_cache/`. The next run creates it again.
+3. Make the policy use it: pass it to the model in the training loop, add it to the model's input,
+   and supply it during rollouts. Without this, it is stored but ignored.
 
 ## Training a policy
 

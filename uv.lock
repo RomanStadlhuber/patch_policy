@@ -478,28 +478,6 @@ wheels = [
 ]
 
 [[package]]
-name = "drake"
-version = "1.57.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "matplotlib" },
-    { name = "mosek", marker = "python_full_version < '3.15' and platform_machine != 'aarch64'" },
-    { name = "numpy" },
-    { name = "pydot" },
-    { name = "pyyaml" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/18/63/ef480186dbff37c7657aaa4f37ddae6652739fb10f0bfe4742790ad6b518/drake-1.57.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:38fb791d9e02b7cc0cf71c45bd16d769b95e331c391f47133485569f85aa811f", size = 40982394, upload-time = "2026-09-10T16:48:27.109Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/02/66c6ff19eca40b0709a57d40b4c5ff416da90ea8fcf4749d08a64759d940/drake-1.57.0-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "sha256:9319e09d707d616dd5b753184724b1e87337f499a2f59b8c7f313480182f90ee", size = 43581835, upload-time = "2026-09-10T16:48:30.571Z" },
-    { url = "https://files.pythonhosted.org/packages/a1/ca/864f7f4e4983a4bad2bd4c0704fda9bf5dc63dd0e9720cf213453b57f5ac/drake-1.57.0-cp313-cp313-macosx_15_0_arm64.whl", hash = "sha256:df4c2a9d36a42a9eaa16049540ec6a594f3e231e1edb22023001ad613a076610", size = 34361619, upload-time = "2026-09-10T16:48:33.622Z" },
-    { url = "https://files.pythonhosted.org/packages/ad/d5/785018307b0bd735dd1e3cec1e6bae7b4450f66738b521d5e750fcf92f09/drake-1.57.0-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:419d25223ee0404ac86c7bdc86640945c9ae0be3fbca08ab7475f93600c7da2d", size = 40981859, upload-time = "2026-09-10T16:48:37.046Z" },
-    { url = "https://files.pythonhosted.org/packages/6b/74/f1e08057be4137359f0eee70c3c52350095ade82a9cdbf96381ecc0b30b7/drake-1.57.0-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "sha256:ee7fd8bd8760dc02dca3225e2c4151b9a3385c62538f84e36a1704de8fd0e818", size = 43580236, upload-time = "2026-09-10T16:48:40.611Z" },
-    { url = "https://files.pythonhosted.org/packages/3c/aa/78be7ea062d3f2247fd9d20386f38bd8bd547f4e1b0164825a5fd82813b4/drake-1.57.0-cp314-cp314-macosx_15_0_arm64.whl", hash = "sha256:6a8e9215b46285a10542c0f7970d8daaeacc2cf50cf721c1a98f9b2c44309877", size = 34403612, upload-time = "2026-09-10T16:48:43.924Z" },
-    { url = "https://files.pythonhosted.org/packages/63/ad/1bfc558df7538d258ffb91af6dea0449549f124fa7982917c3a2ad501eed/drake-1.57.0-cp314-cp314-manylinux_2_34_aarch64.whl", hash = "sha256:603e1baebd84f713981aa497b51c7e4dca609024fe133d079c0564e9fb77e1ed", size = 41044882, upload-time = "2026-09-10T16:48:47.668Z" },
-    { url = "https://files.pythonhosted.org/packages/54/b9/801d7d7a31993e2352e1adc0804073eb61e204718ff468402a4ab47430bf/drake-1.57.0-cp314-cp314-manylinux_2_34_x86_64.whl", hash = "sha256:f377013ae02efdbe91624e649055c505d0dcb069bc37e54cf5d0439b808b5f29", size = 43681423, upload-time = "2026-09-10T16:48:51.33Z" },
-]
-
-[[package]]
 name = "easydict"
 version = "1.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1001,18 +979,6 @@ wheels = [
 ]
 
 [[package]]
-name = "jsonargparse"
-version = "4.52.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pyyaml" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f1/1b/86ab3c48f74609de566e6c6fea5493a7bea4c7de485e5a56fa1239c698b5/jsonargparse-4.52.0.tar.gz", hash = "sha256:103168510fab9d45a980fe7560dcbf20d1cce38320a43904583d23869af3bee1", size = 164776, upload-time = "2026-09-01T05:53:07.575Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/52/70/e9114d52e9e72daaaeec30ecafe1018a4fbe6288ec35e16822529676b671/jsonargparse-4.52.0-py3-none-any.whl", hash = "sha256:1878b16b6be90c3e838aac569784a110fe1eb1806c28e56175cdc7f2e563d78c", size = 174766, upload-time = "2026-09-01T05:53:04.257Z" },
-]
-
-[[package]]
 name = "jsonschema"
 version = "4.22.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1284,20 +1250,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
-]
-
-[[package]]
-name = "mosek"
-version = "11.1.2"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/04/76/895d637c7e0561fd0c630049680fe616cb279e0050597d8731b7c3da426f/mosek-11.1.2-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:c56a776188951b9028b47f9e814eb21ac0c8b44b564baf8c584277c9f61a4277", size = 8791845, upload-time = "2026-01-07T08:21:55.876Z" },
-    { url = "https://files.pythonhosted.org/packages/c3/e9/253e759e6e00b9cfbb4e95e7fe079b0e971b3c81c75f059bf2c2be3216e9/mosek-11.1.2-cp39-abi3-manylinux2014_x86_64.whl", hash = "sha256:5c3566d2a603d94a1773bcd27097c8390dba1d9a1543534f3527deb56f1d0a55", size = 15359313, upload-time = "2026-01-07T08:22:00.805Z" },
-    { url = "https://files.pythonhosted.org/packages/41/ea/17bb932e0d307c31de685ba817a3cba822e2757a9810e7cc516778c2baa3/mosek-11.1.2-cp39-abi3-manylinux_2_27_aarch64.whl", hash = "sha256:67c13d56a9b7adf2670e4ed6fb62aa92560ae2ff1050f6e756d0d3f82c42c19f", size = 11073007, upload-time = "2026-01-07T08:22:03.118Z" },
-    { url = "https://files.pythonhosted.org/packages/f2/67/6f2b6e544cf5e284c7f0baebffbc82b55e7db5b7ed5d711b621fa965d4df/mosek-11.1.2-cp39-abi3-win_amd64.whl", hash = "sha256:ad81cfd53af508db89241c7869ddce7ceaae13ef057f7b98007d57dccbb63c92", size = 11191977, upload-time = "2026-01-07T08:22:05.845Z" },
 ]
 
 [[package]]
@@ -1623,7 +1575,6 @@ dependencies = [
     { name = "scipy" },
     { name = "setuptools" },
     { name = "shapely" },
-    { name = "supermanipulation" },
     { name = "tensorboard" },
     { name = "termcolor" },
     { name = "torch" },
@@ -1702,7 +1653,6 @@ requires-dist = [
     { name = "setuptools", specifier = "==70.0.0" },
     { name = "shapely", specifier = "==2.0.7" },
     { name = "six", marker = "extra == 'blockpush'", specifier = "==1.16.0" },
-    { name = "supermanipulation", editable = "../supermanipulation" },
     { name = "tensorboard", specifier = "==2.21.0" },
     { name = "termcolor", specifier = "==2.4.0" },
     { name = "torch", specifier = "==2.7.1", index = "https://download.pytorch.org/whl/cu128" },
@@ -1944,18 +1894,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/64/d3/84c282a7eee1d3ac4c0377546ef5a1ea436ce26840d9ac3b7ed54a377507/pydantic_core-2.46.4-graalpy312-graalpy250_312_native-macosx_11_0_arm64.whl", hash = "sha256:3009f12e4e90b7f88b4f9adb1b0c4a3d58fe7820f3238c190047209d148026df", size = 1936024, upload-time = "2026-05-06T13:40:15.671Z" },
     { url = "https://files.pythonhosted.org/packages/d7/ca/eac61596cdeb4d7e174d3dc0bd8a6238f14f75f97a24e7b7db4c7e7340a0/pydantic_core-2.46.4-graalpy312-graalpy250_312_native-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:ad785e92e6dc634c21555edc8bd6b64957ab844541bcb96a1366c202951ae526", size = 1990696, upload-time = "2026-05-06T13:38:34.717Z" },
     { url = "https://files.pythonhosted.org/packages/fa/c3/7c8b240552251faf6b3a957db200fcfbbcec36763c050428b601e0c9b83b/pydantic_core-2.46.4-graalpy312-graalpy250_312_native-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:00c603d540afdd6b80eb39f078f33ebd46211f02f33e34a32d9f053bba711de0", size = 2147590, upload-time = "2026-05-06T13:39:29.883Z" },
-]
-
-[[package]]
-name = "pydot"
-version = "4.0.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pyparsing" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/50/35/b17cb89ff865484c6a20ef46bf9d95a5f07328292578de0b295f4a6beec2/pydot-4.0.1.tar.gz", hash = "sha256:c2148f681c4a33e08bf0e26a9e5f8e4099a82e0e2a068098f32ce86577364ad5", size = 162594, upload-time = "2025-06-17T20:09:56.454Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/7e/32/a7125fb28c4261a627f999d5fb4afff25b523800faed2c30979949d6facd/pydot-4.0.1-py3-none-any.whl", hash = "sha256:869c0efadd2708c0be1f916eb669f3d664ca684bc57ffb7ecc08e70d5e93fee6", size = 37087, upload-time = "2025-06-17T20:09:55.25Z" },
 ]
 
 [[package]]
@@ -2452,51 +2390,6 @@ wheels = [
 ]
 
 [[package]]
-name = "supermanipulation"
-version = "0.1.0"
-source = { editable = "../supermanipulation" }
-dependencies = [
-    { name = "drake" },
-    { name = "jsonargparse" },
-    { name = "numpy" },
-    { name = "opencv-python" },
-    { name = "pillow" },
-    { name = "pyyaml" },
-    { name = "scipy" },
-    { name = "trimesh" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "decord", marker = "extra == 'perception'", specifier = ">=0.6.0" },
-    { name = "drake", specifier = ">=1.51.1" },
-    { name = "jsonargparse", specifier = ">=4.49.0" },
-    { name = "mapbox-earcut", marker = "extra == 'perception'", specifier = ">=2.0.0" },
-    { name = "numpy", specifier = ">=1.24" },
-    { name = "open3d", marker = "extra == 'perception'", specifier = "==0.19.0" },
-    { name = "opencv-python", specifier = ">=4.8" },
-    { name = "openvino", marker = "extra == 'perception'", specifier = ">=2024.0" },
-    { name = "pillow", specifier = ">=10.3" },
-    { name = "pillow", marker = "extra == 'perception'", specifier = ">=12.2.0" },
-    { name = "pypdfium2", marker = "extra == 'perception'", specifier = ">=5.11.0" },
-    { name = "pyyaml", specifier = ">=6.0" },
-    { name = "rosbags", marker = "extra == 'perception'", specifier = ">=0.11.3" },
-    { name = "scipy", specifier = ">=1.11" },
-    { name = "shapely", marker = "extra == 'perception'", specifier = ">=2.1.2" },
-    { name = "tqdm", marker = "extra == 'perception'", specifier = ">=4.68.1" },
-    { name = "trimesh", specifier = ">=4.4" },
-    { name = "trimesh", marker = "extra == 'perception'", specifier = ">=4.12.2" },
-]
-provides-extras = ["perception"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pre-commit", specifier = ">=4.6.0" },
-    { name = "pytest", specifier = ">=8.0" },
-]
-full = [{ name = "supermanipulation", extras = ["perception"] }]
-
-[[package]]
 name = "sympy"
 version = "1.13.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2725,18 +2618,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/c4/35/67252acc1b929dc88b6602e8c4a982e64f31e733b804c14bc24b47da35e6/transformers-4.57.6.tar.gz", hash = "sha256:55e44126ece9dc0a291521b7e5492b572e6ef2766338a610b9ab5afbb70689d3", size = 10134912, upload-time = "2026-01-16T10:38:39.284Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/03/b8/e484ef633af3887baeeb4b6ad12743363af7cce68ae51e938e00aaa0529d/transformers-4.57.6-py3-none-any.whl", hash = "sha256:4c9e9de11333ddfe5114bc872c9f370509198acf0b87a832a0ab9458e2bd0550", size = 11993498, upload-time = "2026-01-16T10:38:31.289Z" },
-]
-
-[[package]]
-name = "trimesh"
-version = "4.4.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/55/0a/e6367966eb9929b40ee5953208196f292ff8b8e2641ef238b763399b6429/trimesh-4.4.0.tar.gz", hash = "sha256:daf6e56715de2e93dd905e926f9bb10d23dc4157f9724aa7caab5d0e28963e56", size = 778283, upload-time = "2024-05-18T04:25:18.027Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/86/72/1a16e0a52834ae442e4c79a73198ab5f3c01bdbea5abc0380a1d7e4f5050/trimesh-4.4.0-py3-none-any.whl", hash = "sha256:e192458da391c1b0a850df0b713c59234a6582e641569b004b588ada337b05c0", size = 694607, upload-time = "2024-05-18T04:25:07.09Z" },
 ]
 
 [[package]]
