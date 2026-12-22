@@ -9,9 +9,6 @@
 
 This repo contains code for training and reproducing sim environment experiments across four simulation environments: Push-T, Block Pushing, LIBERO Goal, and Cube.
 
-> **Fork Note:** I have extended this repository to load and interact with the environments from a custom simulator.
-> This simulator will not be provided.
-
 ## Getting Started
 
 1. [Setup](#setup)
