@@ -88,6 +88,51 @@ patch_policy_datasets/
 
 > **Note:** The `.pth`/`.npy`/`.pkl` files are loaded with `torch.load` / `numpy`, which unpickle data. Only use datasets you trust.
 
+### How a dataset is stored for training
+
+> **Fork Note:** This storage format is an addition of this fork.
+
+A robot episode is a recording over time. Each timestep has a camera image, an action, and
+sometimes a goal or the robot state. We split this recording by modality, with one file for each:
+
+- **`obs.dat`**: the images, already encoded into ViT patch features: `(N, views, patches, features)`
+- **`action.pt`**: the robot actions: `(N, action_dim)`
+- **`goal.pt`**: what the policy is conditioned on. Tasks without a goal store a dummy `1`, which the policy ignores.
+- **`state.pt`** (optional): proprioception, such as joint angles or the gripper pose
+
+`N` is the number of timesteps in the **whole dataset**. All episodes are joined end to end, without
+padding, so these files do not show where an episode starts or ends. **`index.pt`** stores that:
+
+```
+              episode 0      episode 1            episode 2
+obs.dat    [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+action.pt  [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+goal.pt    [ 0  1  2  3  |  4  5  6  7  8  9  |  10 11 12 ]
+             ^              ^                    ^
+index.pt
+  offsets      0              4                    10       first row of each episode
+  seq_lengths  4              6                    3        number of timesteps
+```
+
+To find timestep 2 of episode 1, look up its offset and add the timestep: `4 + 2 = 6`.
+Row 6 is that moment in every file.
+
+`obs.dat` is too large to load into RAM at once (16 GB for Cube). Every row has the same size in bytes,
+so the row number from `index.pt` also gives the position in the file. `os.pread` then reads only
+the rows of the current batch from disk. Small files such as `action.pt` are loaded whole.
+
+**Where the files come from:** you do not prepare them. Training creates them from the raw dataset if
+the config sets `precompute_embeddings: true` and `embedding_cache: file` (see `train_cube_diffusion_1gpu`).
+The first run encodes all images once and writes the files to `<dataset_root>/embedding_cache/<key>/`.
+Later runs with the same dataset and encoder reuse them.
+
+**When you add a modality or change its shape:**
+
+1. Return it from `get_frames` in the dataset class.
+2. Delete the old folder in `embedding_cache/`. The next run creates it again.
+3. Make the policy use it: pass it to the model in the training loop, add it to the model's input,
+   and supply it during rollouts. Without this, it is stored but ignored.
+
 ## Training a policy
 
 Policy training and online evaluation both run through `train_policy.py`, driven by the configs in `configs/`. A run trains the policy on top of a **frozen visual encoder** and periodically rolls it out in the simulator.
