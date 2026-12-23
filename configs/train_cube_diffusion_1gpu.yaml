@@ -12,6 +12,6 @@ eval_on_env_freq: 10
 precompute_embeddings: true
 num_workers: 2
 
-# cached embeddings in fp16: halves the host-RAM cache the precompute builds
+# cached embeddings in fp16: halves the size of the embedding cache the precompute builds
 embedding_fp16: true
 embedding_cache: file

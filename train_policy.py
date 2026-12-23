@@ -119,9 +119,10 @@ def load_snapshot(snapshot_path, cbet_model, optimizer, accelerator):
 def export_fingerprint(data_directory: Path) -> List[str]:
     """Key parts that change when an exported dataset is rewritten in place.
 
-    The embedding cache also stores the actions, so a re-export into the same
-    directory must not reuse it. Empty for datasets without `export.yaml`, which
-    keeps their existing cache keys.
+    A re-export into the same directory changes the images, so it must not
+    reuse an embedding cache. The key also covers `actions.pth`, which the
+    cache does not hold, to keep the keys of existing caches. Empty for
+    datasets without `export.yaml`, which keeps their existing cache keys.
     """
     export = data_directory / "export.yaml"
     if not export.is_file():
@@ -343,8 +344,9 @@ def main(cfg):
     # halves that at no cost to a frozen encoder's conditioning features
     embedding_fp16 = cfg.get("embedding_fp16", False)
     embedding_dtype = torch.float16 if embedding_fp16 else None
-    # "memmap" keeps the cache in a file instead, so host RAM stops being the
-    # ceiling on dataset size and the encoder pass is reused across runs
+    # "file" keeps the image embeddings in a cache folder instead, so host RAM
+    # stops being the ceiling on dataset size and the encoder pass is reused
+    # across runs. Actions are not cached: the dataset reader serves them.
     use_file_cache = precompute_embeddings and cfg.get("embedding_cache", "ram") in (
         "file",
         "memmap",  # what the option was called before the streams landed
