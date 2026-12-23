@@ -520,10 +520,11 @@ class SubprocEnvWorker(EnvWorker):
             # mp may be deleted so it may raise AttributeError
             self.parent_remote.recv()
             self.process.join()
-        except (BrokenPipeError, EOFError, AttributeError):
+        except (OSError, EOFError, AttributeError):  # the subproc ended already
             pass
         # ensure the subproc is terminated
         self.process.terminate()
+        self.process.join()
 
     def check_success(self):
         self.parent_remote.send(["check_success", None])

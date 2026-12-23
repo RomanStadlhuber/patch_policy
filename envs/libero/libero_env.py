@@ -109,8 +109,9 @@ class LiberoEnv(gym.Env):
         return obs, reward, done, info
 
     def close(self):
-        self.env.close()
-        self.env = None
+        if self.env is not None:  # None before the first reset
+            self.env.close()
+            self.env = None
 
     def render(self, mode="rgb_array"):
         obs = self.env.env._get_observations()
