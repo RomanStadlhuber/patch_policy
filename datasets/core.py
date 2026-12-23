@@ -132,7 +132,7 @@ class TrajectorySlicerDataset(Dataset):
     Goal conditioning is not handled here: any goal tensor the dataset returns
     is carried through unchanged. The remaining arguments
     (future_conditional, min_future_sep, future_seq_len, only_sample_tail,
-    use_libero_goal) are recorded on the instance but do not affect slicing;
+    use_image_goal) are recorded on the instance but do not affect slicing;
     future_conditional only changes the value reported by get_seq_length.
     """
 
@@ -147,7 +147,7 @@ class TrajectorySlicerDataset(Dataset):
         future_seq_len: Optional[int] = None,
         only_sample_tail: bool = False,
         transform: Optional[Callable] = None,
-        use_libero_goal: bool = False,
+        use_image_goal: bool = False,
         pad_seq_length: bool = True,  # pad actions at end to ensure fixed length
     ):
         if future_conditional:
@@ -162,7 +162,7 @@ class TrajectorySlicerDataset(Dataset):
         self.only_sample_tail = only_sample_tail
         self.transform = transform
         self.slices = []
-        self.use_libero_goal = use_libero_goal
+        self.use_image_goal = use_image_goal
         self.pad_seq_length = pad_seq_length
 
         min_seq_length = np.inf

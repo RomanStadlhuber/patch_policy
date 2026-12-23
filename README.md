@@ -108,7 +108,7 @@ build the cache before the first training run, as well as reusing the cache for 
 Only image streams have a file:
 
 - **`obs.dat`**: the camera images, already encoded into ViT patch features: `(N, views, patches, features)`
-- **`goal.dat`**: only for image goals. The file exists only if `use_libero_goal` is set.
+- **`goal.dat`**: only for image goals. The file exists only if `use_image_goal` is set.
   Dummy goals (a constant `1`, which the policy ignores) and one-hot goals are not stored.
   A dataset with `goal_per_episode = True` has one goal image for each episode.
   Its file then has one row per episode, not one per timestep.
@@ -146,7 +146,7 @@ Delete that folder and run again.
    and supply it during rollouts. Without this, it is stored but ignored.
 
 A cache is stale, and needs a new folder, when one of these changes: the encoder config, the dataset directory,
-`subset_fraction`, the embedding dtype, `use_libero_goal`, or the export fingerprint (`export.yaml` and the size and
+`subset_fraction`, the embedding dtype, `use_image_goal`, or the export fingerprint (`export.yaml` and the size and
 modification time of `actions.pth`). Each of them gives a new folder name automatically.
 Actions are not part of the cache content.
 
