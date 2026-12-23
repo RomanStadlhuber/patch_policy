@@ -6,7 +6,7 @@ import time
 import warnings
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import hydra
 import numpy as np
@@ -26,8 +26,10 @@ from datasets.core import (
     embedding_cache_key,
     split_traj_datasets,
 )
+from datasets.loader import CacheLoader, CacheReader
 from envs.venv import SubprocVectorEnv
 from utils.normalizer import LinearNormalizer
+from utils.ram_limit import limit_ram
 from datetime import timedelta
 from accelerate import Accelerator
 import logging
@@ -155,8 +157,43 @@ def rollout_metrics(
     }
 
 
+# LIBERO Goal has a fixed set of tasks, each with its own goal image
+LIBERO_NUM_TASKS = 10
+
+
+def rollout_batches(cfg, num_evals: int) -> List[Tuple[int, int]]:
+    """Split `num_evals` episodes into batches of `cfg.num_envs` simulators.
+
+    Returns (goal_idx, first_episode) for each batch. For LIBERO, `goal_idx` is
+    the task and `first_episode` counts the episodes of that task. The other
+    environments have no tasks: `goal_idx` is the number of the batch.
+    """
+    if cfg.env.gym.id != "libero_goal":
+        assert num_evals % cfg.num_envs == 0, "num_evals must be multiple of num_envs"
+        return [(batch, 0) for batch in range(num_evals // cfg.num_envs)]
+
+    assert num_evals % LIBERO_NUM_TASKS == 0, (
+        f"LIBERO: the number of rollouts ({num_evals}) must be a multiple of the "
+        f"number of tasks ({LIBERO_NUM_TASKS})"
+    )
+    episodes_per_task = num_evals // LIBERO_NUM_TASKS
+    assert episodes_per_task % cfg.num_envs == 0, (
+        f"LIBERO: the number of episodes per task ({episodes_per_task}) must be a "
+        f"multiple of num_envs ({cfg.num_envs})"
+    )
+    return [
+        (task, first_episode)
+        for task in range(LIBERO_NUM_TASKS)
+        for first_episode in range(0, episodes_per_task, cfg.num_envs)
+    ]
+
+
 @hydra.main(config_path="configs", version_base="1.2")
 def main(cfg):
+    # first of all: memory used before this call does not count for the limit
+    if cfg.get("max_ram_gb"):
+        limit_ram(cfg.max_ram_gb)
+
     if HydraConfig.get().mode == RunMode.MULTIRUN:
         logger.info(" Multirun setup begin...")
         logger.info(f"SLURM_JOB_NODELIST={os.environ['SLURM_JOB_NODELIST']}")
@@ -193,6 +230,10 @@ def main(cfg):
         "Batch size must be divisible by the number of processes. "
         f"Batch_size: {cfg.batch_size} num_processes: {accelerator.num_processes}."
     )
+
+    # fail now, not at the first or the final evaluation
+    for num_evals in (cfg.num_env_evals, cfg.num_final_evals):
+        rollout_batches(cfg, num_evals)
 
     OmegaConf.set_struct(cfg, False)
     cfg.effective_batch_size = cfg.batch_size
@@ -358,6 +399,12 @@ def main(cfg):
         "file",
         "memmap",  # what the option was called before the streams landed
     )
+    if use_file_cache and accelerator.num_processes > 1:
+        raise NotImplementedError(
+            "embedding_cache: file works with one process only, but "
+            f"num_processes is {accelerator.num_processes}. Its loader does not "
+            "split the batches between processes."
+        )
     precompute_start = time.perf_counter()
     if use_file_cache:
         cache_dir = cfg.get("embedding_cache_dir", None) or (
@@ -420,30 +467,40 @@ def main(cfg):
 
     train_data = TrajectorySlicerDataset(train_data, **traj_slicer_kwargs)
     test_data = TrajectorySlicerDataset(test_data, **traj_slicer_kwargs)
-    num_workers = cfg.get("num_workers", 0)
-    loader_kwargs = dict(
-        batch_size=cfg.gpu_batch_size,
-        pin_memory=True,
-        num_workers=num_workers,
-        persistent_workers=num_workers > 0,
-    )
-    if num_workers > 0:
-        loader_kwargs["prefetch_factor"] = cfg.get("prefetch_factor", 4)
-    train_loader = torch.utils.data.DataLoader(train_data, shuffle=True, **loader_kwargs)
-    test_loader = torch.utils.data.DataLoader(test_data, shuffle=False, **loader_kwargs)
+    if use_file_cache:
+        # one thread and fixed buffers, no worker processes
+        cache_reader = CacheReader(
+            embedded.store,
+            batch_size=cfg.gpu_batch_size,
+            window=cfg.data.window_size,
+            num_buffers=cfg.get("loader_buffers", 3),
+            device=device,
+        )
+        train_loader = CacheLoader(
+            train_data, cache_reader, shuffle=True, seed=cfg.seed, first_epoch=start_epoch
+        )
+        test_loader = CacheLoader(test_data, cache_reader)
+    else:
+        num_workers = cfg.get("num_workers", 0)
+        loader_kwargs = dict(
+            batch_size=cfg.gpu_batch_size,
+            pin_memory=True,
+            num_workers=num_workers,
+            persistent_workers=num_workers > 0,
+        )
+        if num_workers > 0:
+            loader_kwargs["prefetch_factor"] = cfg.get("prefetch_factor", 4)
+        train_loader = torch.utils.data.DataLoader(train_data, shuffle=True, **loader_kwargs)
+        test_loader = torch.utils.data.DataLoader(test_data, shuffle=False, **loader_kwargs)
+        train_loader = accelerator.prepare(train_loader)
+        test_loader = accelerator.prepare(test_loader)
     logger.info(f"dataloader batch size: {cfg.gpu_batch_size}")
 
-    train_loader = accelerator.prepare(train_loader)
-    test_loader = accelerator.prepare(test_loader)
-
-    env_fn = lambda: hydra.utils.instantiate(cfg.env.gym)
-    env_fns = [env_fn for _ in range(cfg.num_envs)]
-    env = SubprocVectorEnv(env_fns)
     if use_image_goal:
         with torch.no_grad():
             # LIBERO Goal: 10 tasks with 50 demos each, one goal embedding per task
             goals_cache = []
-            for i in range(10):
+            for i in range(LIBERO_NUM_TASKS):
             # for i in range(len(dataset) // 50):
                 idx = i * 50
                 last_obs = dataset.get_frames(idx, [-1])["obs"]  # 1 V C H W
@@ -467,17 +524,21 @@ def main(cfg):
     if precompute_embeddings and getattr(dataset, "prefetch", False):
         dataset.obses = None
 
+    def eval_on_env(cfg, num_evals=cfg.num_env_evals, videorecorder=None, epoch=None):
+        # The simulators run only during an evaluation. Each process keeps up to
+        # 2 GB of RAM, and only the end of the process releases all of it.
+        env_fn = lambda: hydra.utils.instantiate(cfg.env.gym)
+        env = SubprocVectorEnv([env_fn for _ in range(cfg.num_envs)])
+        try:
+            return run_rollouts(env, cfg, num_evals, videorecorder, epoch)
+        finally:
+            env.close()
+
     @torch.no_grad()
-    def eval_on_env(
-        cfg,
-        num_evals=cfg.num_env_evals,
-        videorecorder=None,
-        epoch=None,
-    ):
+    def run_rollouts(env, cfg, num_evals, videorecorder, epoch):
         def embed(enc, obs):
             obs = torch.as_tensor(obs, dtype=torch.float32, device=cfg.device)  # N V C H W
             return einops.rearrange(enc(obs), "N V P E -> N (V P) E")
-        assert num_evals % cfg.num_envs == 0, "num_evals must be multiple of num_envs"
 
         avg_reward = 0
         action_list = []
@@ -485,19 +546,30 @@ def main(cfg):
         avg_max_coverage = []
         avg_final_coverage = []
         env.seed([cfg.seed + i for i in range(cfg.num_envs)])
-        num_batches = num_evals // cfg.num_envs
-        for goal_idx in range(num_batches):
+        batches = rollout_batches(cfg, num_evals)
+        for batch_idx, (goal_idx, first_episode) in enumerate(batches):
             action_list = []
             if videorecorder is not None:
                 videorecorder.init(enabled=True)
+            video_name = f"{goal_idx}"
+            if cfg.env.gym.id == "libero_goal":
+                video_name = f"task{goal_idx}_episode{first_episode}"
             obs_stack = deque(maxlen=cfg.eval_window_size)
             if cfg.env.gym.id == "pusht":
                 # PushTEnv.reset rebuilds its RNG from the seed, so each batch needs its own seeds
                 base_seed = cfg.seed + goal_idx * cfg.num_envs
                 env.seed([base_seed + j for j in range(cfg.num_envs)])
+            elif cfg.env.gym.id == "libero_goal":
+                # the start position depends only on the task and the episode, not
+                # on num_envs. LiberoEnv.reset adds 1 to the seed.
+                base_seed = cfg.seed + goal_idx + first_episode
+                env.seed([base_seed + j for j in range(cfg.num_envs)])
             raw_obs = env.reset(goal_idx=goal_idx)
             this_obs = raw_obs  # N V C H W
-            print(f"Eval on goal {goal_idx}/{num_batches}, {cfg.num_envs} episodes")
+            print(
+                f"Eval batch {batch_idx + 1}/{len(batches)}: goal {goal_idx}, "
+                f"{cfg.num_envs} episodes"
+            )
             assert (
                 this_obs.min() >= 0 and this_obs.max() <= 1
             ), "expect 0-1 range observation"
@@ -564,7 +636,7 @@ def main(cfg):
                 avg_max_coverage += [info[i]["moved"] for i in range(len(info))]
                 avg_final_coverage += [info[i]["entered"] for i in range(len(info))]
             completion_id_list += [info[i]["all_completions_ids"] for i in range(len(info))]
-            videorecorder.save("eval_{}_{}.mp4".format(epoch, goal_idx))
+            videorecorder.save("eval_{}_{}.mp4".format(epoch, video_name))
         return (
             avg_reward / num_evals,
             completion_id_list,

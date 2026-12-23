@@ -131,7 +131,9 @@ Row 1 is the goal of episode 1.
 
 Observations are ViT encodings and usually too large to go into RAM at once.
 As such, for each batch during training, the relevant frames encodings are read form
-`obs.dat` through `os.pread` which is pointed to the right offset using `index.pt`.<br/>
+`obs.dat` through `os.preadv` which is pointed to the right offset using `index.pt`.<br/>
+One thread reads the batches into `loader_buffers` fixed buffers ([`datasets/loader.py`](./datasets/loader.py)).
+The buffers limit the RAM. This loader works with one process (one GPU) only.<br/>
 
 When a cache opens, its `seq_lengths` must equal the episode lengths of the dataset.
 If they differ, the run stops with a `ValueError` that names the cache folder and the first episode that differs.
@@ -180,6 +182,26 @@ features once at startup. Observation windows are shortened where memory require
 it — LIBERO Goal VQ-BeT drops from 10 to 2, and Cube from 5 to 2 — and batch sizes
 are set per environment. `_diffusion` variants are available here too (e.g.
 `train_pusht_diffusion_1gpu`).
+
+#### RAM limit
+
+Local runs have a RAM limit: `max_ram_gb: 20` in `configs/cluster/local.yaml`. It covers the training
+process and all simulators together. The run cannot use swap. SLURM runs do not have this limit.
+
+At the start, `train_policy.py` moves itself into its own Linux memory group. It asks `systemd` for this group.
+Without a `systemd` user session, the run stops with an error message.
+
+- **Change the limit:** `max_ram_gb=24`
+- **Turn the limit off:** `max_ram_gb=null`
+- **`Killed` (exit code 137):** the run needed more RAM than `max_ram_gb`. Linux stopped all its processes.
+
+A run saves `snapshot.pt` in its run directory after each epoch. To resume a stopped run, start it again with
+the same config and the same run directory:
+
+```
+python train_policy.py --config-name train_libero_goal_diffusion_1gpu \
+  hydra.run.dir=/path/to/outputs/libero_goal/2026-01-31/12-00-00
+```
 
 Launcher configs for submitting to a SLURM cluster are in `configs/cluster/`.
 
