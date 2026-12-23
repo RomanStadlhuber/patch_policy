@@ -5,7 +5,7 @@ import numpy as np
 from pathlib import Path
 from typing import Optional
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Sequence
+from typing import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
@@ -64,22 +64,29 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
         idx: int,
         frames: Sequence[int],
         stream_frames: Optional[StreamFrames] = None,
+        skip: Collection[str] = (),
     ) -> Sample:
-        if self.prefetch:
-            obs = self.obses[idx][frames]
-        else:
-            obs = torch.load(self.data_directory / "obs_multiview" / f"{idx:03d}.pth")[
-                frames
-            ]
-        obs = einops.rearrange(obs, "T V H W C -> T V C H W") / 255.0
-        if self.view_idx is not None:
-            obs = obs[:, self.view_idx : self.view_idx + 1]
-        act = self.actions[idx, frames_for("action", frames, stream_frames)]
-        if self.onehot_goals:
-            goal = self.goals[idx, frames]
-        else:
-            goal = torch.ones([obs.shape[0], 1, 1, 1]) # dummy goal, T V P E
-        return {"obs": obs, "action": act, "goal": goal}
+        sample: Sample = {}
+        if "obs" not in skip:
+            if self.prefetch:
+                obs = self.obses[idx][frames]
+            else:
+                obs = torch.load(self.data_directory / "obs_multiview" / f"{idx:03d}.pth")[
+                    frames
+                ]
+            obs = einops.rearrange(obs, "T V H W C -> T V C H W") / 255.0
+            if self.view_idx is not None:
+                obs = obs[:, self.view_idx : self.view_idx + 1]
+            sample["obs"] = obs
+        if "action" not in skip:
+            sample["action"] = self.actions[idx, frames_for("action", frames, stream_frames)]
+        if "goal" not in skip:
+            if self.onehot_goals:
+                sample["goal"] = self.goals[idx, frames]
+            else:
+                # dummy goal, T V P E
+                sample["goal"] = torch.ones([len(frames), 1, 1, 1])
+        return sample
 
     def __getitem__(self, idx: int) -> Sample:
         T = self.masks[idx].sum().int().item()

@@ -115,7 +115,7 @@ def main(cfg):
     env = SubprocVectorEnv([env_fn for _ in range(1)])  # Single env
     env.seed([cfg.seed])
 
-    use_libero_goal = cfg.data.get("use_libero_goal", False)
+    use_image_goal = cfg.data.get("use_image_goal", False)
 
     # Get initial observation
     obs = env.reset(goal_idx=0)  # N V C H W, where N=1
@@ -139,7 +139,7 @@ def main(cfg):
     obs_tensor = einops.rearrange(obs_tensor, "T N P E -> N T P E")
 
     # Create dummy goal
-    if use_libero_goal:
+    if use_image_goal:
         # Use the same observation as goal for benchmarking
         goal = obs_enc.clone()
     else:

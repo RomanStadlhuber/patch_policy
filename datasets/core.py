@@ -8,9 +8,9 @@ import numpy as np
 from pathlib import Path
 from torch import default_generator, randperm
 from torch.utils.data import Dataset, Subset
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Tuple
 
-from datasets.streams import StreamStore, StreamWriter, migrate_legacy_cache
+from datasets.streams import StreamStore, StreamWriter
 from datasets.types import EncoderRef, Sample, StreamFrames
 
 
@@ -37,6 +37,11 @@ class TrajectoryDataset(Dataset, abc.ABC):
         every tensor has time on axis 0, with the same length T
     """
 
+    #: True if the goal is constant within an episode. `get_frames` then repeats
+    #: one goal for every requested frame, and an embedding cache may store one
+    #: row per episode instead of one per frame.
+    goal_per_episode: bool = False
+
     @abc.abstractmethod
     def get_seq_length(self, idx: int) -> int:
         """
@@ -50,6 +55,7 @@ class TrajectoryDataset(Dataset, abc.ABC):
         idx: int,
         frames: Sequence[int],
         stream_frames: Optional[StreamFrames] = None,
+        skip: Collection[str] = (),
     ) -> Sample:
         """
         Returns the frames from the idx-th trajectory at the specified frames.
@@ -57,6 +63,8 @@ class TrajectoryDataset(Dataset, abc.ABC):
 
         Every stream reads `frames`, except the streams named in
         `stream_frames`, which read their own list instead (see frames_for).
+        Streams named in `skip` are left out and not loaded: the caller
+        already has them (for example from an embedding cache).
         """
         raise NotImplementedError
 
@@ -93,8 +101,9 @@ class TrajectorySubset(TrajectoryDataset, Subset):
         idx: int,
         frames: Sequence[int],
         stream_frames: Optional[StreamFrames] = None,
+        skip: Collection[str] = (),
     ) -> Sample:
-        return self.dataset.get_frames(self.indices[idx], frames, stream_frames)
+        return self.dataset.get_frames(self.indices[idx], frames, stream_frames, skip)
 
 
 class TrajectorySlicerDataset(Dataset):
@@ -104,8 +113,9 @@ class TrajectorySlicerDataset(Dataset):
 
     dataset: a trajectory dataset that satisfies:
         dataset.get_seq_length(i) returns the length of sequence i
-        dataset.get_frames(i, frames, stream_frames) -> Sample, each stream
-            sliced to frames, or to its own list in stream_frames
+        dataset.get_frames(i, frames, stream_frames, skip) -> Sample, each stream
+            sliced to frames, or to its own list in stream_frames; streams
+            named in skip are left out
         observations: Tensor[T, ...]
         actions: Tensor[T, ...]
     window: int
@@ -119,10 +129,10 @@ class TrajectorySlicerDataset(Dataset):
     pad_seq_length: bool = True
         pad actions at the end to ensure a fixed length instead of dropping short slices
 
-    Goal conditioning is not handled here: any goal tensor is carried through as part
-    of `*others` by the underlying dataset. The remaining arguments
+    Goal conditioning is not handled here: any goal tensor the dataset returns
+    is carried through unchanged. The remaining arguments
     (future_conditional, min_future_sep, future_seq_len, only_sample_tail,
-    use_libero_goal) are recorded on the instance but do not affect slicing;
+    use_image_goal) are recorded on the instance but do not affect slicing;
     future_conditional only changes the value reported by get_seq_length.
     """
 
@@ -137,7 +147,7 @@ class TrajectorySlicerDataset(Dataset):
         future_seq_len: Optional[int] = None,
         only_sample_tail: bool = False,
         transform: Optional[Callable] = None,
-        use_libero_goal: bool = False,
+        use_image_goal: bool = False,
         pad_seq_length: bool = True,  # pad actions at end to ensure fixed length
     ):
         if future_conditional:
@@ -152,7 +162,7 @@ class TrajectorySlicerDataset(Dataset):
         self.only_sample_tail = only_sample_tail
         self.transform = transform
         self.slices = []
-        self.use_libero_goal = use_libero_goal
+        self.use_image_goal = use_image_goal
         self.pad_seq_length = pad_seq_length
 
         min_seq_length = np.inf
@@ -281,18 +291,17 @@ class TrajectoryEmbeddingDataset(TrajectoryDataset):
     def get_seq_length(self, idx: int) -> int:
         return self.seq_lengths[idx]
 
-    def get_all_actions(self) -> torch.Tensor:
-        return torch.cat([episode["action"] for episode in self.data], dim=0)
-
     def get_frames(
         self,
         idx: int,
         frames: Sequence[int],
         stream_frames: Optional[StreamFrames] = None,
+        skip: Collection[str] = (),
     ) -> Sample:
         return {
             name: value[frames_for(name, frames, stream_frames)]
             for name, value in self.data[idx].items()
+            if name not in skip
         }
 
     def __getitem__(self, idx: int) -> Sample:
@@ -311,6 +320,12 @@ class FileEmbeddingDataset(TrajectoryDataset):
     stream to its own file once and reads back only the rows a sample needs, so
     host RAM bounds the batch rather than the dataset, and later runs reuse the
     files instead of re-running the encoder.
+
+    Only embeddings of images are cached: `obs`, and `goal` when it is an image
+    (`embed_goal`). Every other stream, such as the actions, comes from the
+    dataset reader at each read, so changing it never makes a cache stale.
+    A goal that is constant per episode (`goal_per_episode`) is stored as one
+    row per episode.
 
     Reads go through os.pread rather than a memmap on purpose. Mapping the file
     grows the process RSS as an epoch walks every row, and that memory is
@@ -336,22 +351,34 @@ class FileEmbeddingDataset(TrajectoryDataset):
         encoder = encoder or {"hub_repo": "", "name": "", "feature_key": ""}
 
         if not StreamStore.exists(self.root):
-            if (self.root / "meta.pt").is_file():
-                # written before the manifest existed; obs.dat still fits it
-                migrate_legacy_cache(
-                    self.root, encoder, dataset_name, self.dtype.name
-                )
-                print(f"########## Migrated embedding cache at {self.root}")
-            else:
-                self.root.mkdir(parents=True, exist_ok=True)
-                self._build(model, dataset, embed_goal, encoder, dataset_name)
-                print(f"########## Wrote embedding cache to {self.root}")
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._build(model, dataset, embed_goal, encoder, dataset_name)
+            print(f"########## Wrote embedding cache to {self.root}")
         else:
             print(f"########## Reusing embedding cache at {self.root}")
 
         self.store = StreamStore(self.root)
         self.seq_lengths = self.store.seq_lengths
-        assert len(self.seq_lengths) == len(dataset)
+        self.dataset = dataset
+        expected = [dataset.get_seq_length(i) for i in range(len(dataset))]
+        if self.seq_lengths != expected:
+            first = next(
+                (
+                    i
+                    for i, (a, b) in enumerate(zip(self.seq_lengths, expected))
+                    if a != b
+                ),
+                min(len(self.seq_lengths), len(expected)),
+            )
+            cached = self.seq_lengths[first] if first < len(self.seq_lengths) else None
+            current = expected[first] if first < len(expected) else None
+            raise ValueError(
+                f"Embedding cache {self.root} does not match the dataset: "
+                f"{len(self.seq_lengths)} cached episodes, {len(expected)} in the "
+                f"dataset. First difference at episode {first}: cached length "
+                f"{cached}, dataset length {current}. Delete this cache folder "
+                f"and run again."
+            )
 
     def _build(
         self,
@@ -368,9 +395,14 @@ class FileEmbeddingDataset(TrajectoryDataset):
         model_device = accelerator.device
         writer = StreamWriter(self.root, encoder, dataset_name)
         writer.disk_stream("obs", "observation", self.dtype.name)
+        goal_once = embed_goal and dataset.goal_per_episode
         if embed_goal:
-            writer.disk_stream("goal", "goal", self.dtype.name)
-        resident: Dict[str, List[torch.Tensor]] = {}
+            writer.disk_stream(
+                "goal",
+                "goal",
+                self.dtype.name,
+                indexing="episode" if goal_once else "frame",
+            )
 
         with utils.inference.eval_mode(model, no_grad=True):
             for i in utils.inference.tqdm(range(len(dataset)), total=len(dataset)):
@@ -379,33 +411,27 @@ class FileEmbeddingDataset(TrajectoryDataset):
                 writer.append(
                     "obs", obs_enc.to("cpu", dtype=torch.float32).numpy()
                 )
-                for name, value in sample.items():
-                    if name == "obs":
-                        continue
-                    if name == "goal" and embed_goal:
-                        goal_enc = model(value.to(model_device)).detach()
-                        writer.append(
-                            "goal", goal_enc.to("cpu", dtype=torch.float32).numpy()
-                        )
+                if embed_goal:
+                    if goal_once:
+                        # constant per episode: embed one frame, write one row
+                        goal = dataset.get_frames(i, [0], skip=("obs", "action"))["goal"]
                     else:
-                        resident.setdefault(name, []).append(value.cpu())
-
-        roles = {"action": "label", "goal": "goal", "state": "proprio"}
-        for name, values in resident.items():
-            writer.ram_stream(name, roles.get(name, "label"), torch.cat(values, dim=0))
+                        goal = sample["goal"]
+                    goal_enc = model(goal.to(model_device)).detach()
+                    writer.append(
+                        "goal", goal_enc.to("cpu", dtype=torch.float32).numpy()
+                    )
         writer.finalize(seq_lengths, offsets)
 
     def get_seq_length(self, idx: int) -> int:
         return self.seq_lengths[idx]
-
-    def get_all_actions(self) -> torch.Tensor:
-        return self.store.all_rows("action")
 
     def get_frames(
         self,
         idx: int,
         frames: Sequence[int],
         stream_frames: Optional[StreamFrames] = None,
+        skip: Collection[str] = (),
     ) -> Sample:
         length = self.seq_lengths[idx]
 
@@ -414,10 +440,23 @@ class FileEmbeddingDataset(TrajectoryDataset):
             # negative indices address the episode, not the row before it
             return np.where(rows < 0, rows + length, rows)
 
-        return {
+        cached = {
             name: self.store.read(name, idx, local(frames_for(name, frames, stream_frames)))
             for name in self.store.specs
+            if name not in skip
         }
+        # the reader serves every other stream. It pads its arrays, so it gets
+        # the same non-negative frames as the cache rows.
+        rest = self.dataset.get_frames(
+            idx,
+            local(frames).tolist(),
+            {
+                name: local(stream_list).tolist()
+                for name, stream_list in (stream_frames or {}).items()
+            },
+            skip=set(self.store.specs) | set(skip),
+        )
+        return {**cached, **rest}
 
     def __getitem__(self, idx: int) -> Sample:
         return self.get_frames(idx, range(self.seq_lengths[idx]))

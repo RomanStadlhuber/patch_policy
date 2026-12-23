@@ -119,9 +119,10 @@ def load_snapshot(snapshot_path, cbet_model, optimizer, accelerator):
 def export_fingerprint(data_directory: Path) -> List[str]:
     """Key parts that change when an exported dataset is rewritten in place.
 
-    The embedding cache also stores the actions, so a re-export into the same
-    directory must not reuse it. Empty for datasets without `export.yaml`, which
-    keeps their existing cache keys.
+    A re-export into the same directory changes the images, so it must not
+    reuse an embedding cache. The key also covers `actions.pth`, which the
+    cache does not hold, to keep the keys of existing caches. Empty for
+    datasets without `export.yaml`, which keeps their existing cache keys.
     """
     export = data_directory / "export.yaml"
     if not export.is_file():
@@ -336,15 +337,23 @@ def main(cfg):
     ##############################################
 
     # dataset/video already built above (before get_all_actions()); reuse them here
-    use_libero_goal = cfg.data.get("use_libero_goal", False)
+    # the goal is an image, so the encoder embeds it like the camera images
+    use_image_goal = cfg.data.get("use_image_goal", False)
+    if use_image_goal and cfg.env.gym.id != "libero_goal":
+        # fail before the encoder pass, not at the first eval
+        raise NotImplementedError(
+            f"use_image_goal: eval has no goal images for env '{cfg.env.gym.id}'. "
+            "Add them where goal_fn is defined."
+        )
 
     precompute_embeddings = cfg.get("precompute_embeddings", True)
     # the cached embeddings live in host RAM, not VRAM, and dominate it: fp16
     # halves that at no cost to a frozen encoder's conditioning features
     embedding_fp16 = cfg.get("embedding_fp16", False)
     embedding_dtype = torch.float16 if embedding_fp16 else None
-    # "memmap" keeps the cache in a file instead, so host RAM stops being the
-    # ceiling on dataset size and the encoder pass is reused across runs
+    # "file" keeps the image embeddings in a cache folder instead, so host RAM
+    # stops being the ceiling on dataset size and the encoder pass is reused
+    # across runs. Actions are not cached: the dataset reader serves them.
     use_file_cache = precompute_embeddings and cfg.get("embedding_cache", "ram") in (
         "file",
         "memmap",  # what the option was called before the streams landed
@@ -360,7 +369,7 @@ def main(cfg):
             cfg.dataset.data_directory,
             cfg.dataset.get("subset_fraction", None),
             np_dtype().dtype.name,
-            use_libero_goal,
+            use_image_goal,
         ]
         cache_key_parts += export_fingerprint(Path(cfg.dataset.data_directory))
         cache_key = embedding_cache_key(*cache_key_parts)
@@ -372,7 +381,7 @@ def main(cfg):
         }
         embedded = FileEmbeddingDataset(
             encoder, dataset, cache_dir, cache_key,
-            dtype=np_dtype, embed_goal=use_libero_goal,
+            dtype=np_dtype, embed_goal=use_image_goal,
             encoder=encoder_ref, dataset_name=Path(cfg.dataset.data_directory).name,
         )
         # split after embedding: random_split_traj only sees len(dataset), which
@@ -390,11 +399,11 @@ def main(cfg):
         )
         if precompute_embeddings:
             train_data = TrajectoryEmbeddingDataset(
-                encoder, train_data, device='cpu', embed_goal=use_libero_goal,
+                encoder, train_data, device='cpu', embed_goal=use_image_goal,
                 dtype=embedding_dtype,
             )
             test_data = TrajectoryEmbeddingDataset(
-                encoder, test_data, device='cpu', embed_goal=use_libero_goal,
+                encoder, test_data, device='cpu', embed_goal=use_image_goal,
                 dtype=embedding_dtype,
             )
     precompute_s = time.perf_counter() - precompute_start
@@ -406,7 +415,7 @@ def main(cfg):
         "future_conditional": (cfg.data.goal_conditional == "future"),
         "min_future_sep": cfg.data.action_window_size,
         "future_seq_len": cfg.data.future_seq_len,
-        "use_libero_goal": use_libero_goal,
+        "use_image_goal": use_image_goal,
     }
 
     train_data = TrajectorySlicerDataset(train_data, **traj_slicer_kwargs)
@@ -430,9 +439,9 @@ def main(cfg):
     env_fn = lambda: hydra.utils.instantiate(cfg.env.gym)
     env_fns = [env_fn for _ in range(cfg.num_envs)]
     env = SubprocVectorEnv(env_fns)
-    if "use_libero_goal" in cfg.data:
+    if use_image_goal:
         with torch.no_grad():
-            # calculate goal embeddings for each task
+            # LIBERO Goal: 10 tasks with 50 demos each, one goal embedding per task
             goals_cache = []
             for i in range(10):
             # for i in range(len(dataset) // 50):
@@ -724,7 +733,7 @@ def main(cfg):
                     goal = data["goal"].to(cfg.device, non_blocking=True)
                     if not precompute_embeddings:
                         obs = encoder(obs)  # N T V P E
-                        if use_libero_goal:
+                        if use_image_goal:
                             goal = encoder(goal)  # N T V P E
                     obs, goal = obs.float(), goal.float()
                     assert obs.ndim == 5, "expect N T V P E for obs"
@@ -783,7 +792,7 @@ def main(cfg):
                 step_times = {"time/data_s": step_start - data_start}
             if not precompute_embeddings:
                 obs = encoder(obs)  # N T V P E
-                if use_libero_goal:
+                if use_image_goal:
                     goal = encoder(goal)  # N T V P E
             with nvtx_range("forward"):
                 # fp16 cache: upcast on the GPU, so the copy above moves half the bytes

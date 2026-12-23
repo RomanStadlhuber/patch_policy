@@ -14,3 +14,7 @@ num_workers: 0
 window_size: 2
 goal_window_size: 2
 eval_window_size: 2
+
+# cached embeddings in fp16: halves the size of the embedding cache the precompute builds
+embedding_fp16: true
+embedding_cache: file

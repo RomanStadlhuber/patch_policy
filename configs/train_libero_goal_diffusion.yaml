@@ -70,7 +70,7 @@ data:
   goal_conditional: future
   future_seq_len: ${goal_window_size}
   min_future_sep: ${action_window_size}
-  use_libero_goal: true
+  use_image_goal: true
   view_idx: null # use all views
 
 save_ckpt: true
