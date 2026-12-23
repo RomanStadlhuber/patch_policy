@@ -405,6 +405,10 @@ def main(cfg):
             f"num_processes is {accelerator.num_processes}. Its loader does not "
             "split the batches between processes."
         )
+    loader_buffers = cfg.get("loader_buffers", 3)
+    if use_file_cache and loader_buffers < 2:
+        # fail before the encoder pass, which can take long
+        raise ValueError(f"loader_buffers must be at least 2, got {loader_buffers}")
     precompute_start = time.perf_counter()
     if use_file_cache:
         cache_dir = cfg.get("embedding_cache_dir", None) or (
@@ -473,7 +477,7 @@ def main(cfg):
             embedded.store,
             batch_size=cfg.gpu_batch_size,
             window=cfg.data.window_size,
-            num_buffers=cfg.get("loader_buffers", 3),
+            num_buffers=loader_buffers,
             device=device,
         )
         train_loader = CacheLoader(

@@ -614,7 +614,15 @@ class BaseVectorEnv(object):
         self._env_fns = env_fns
         # A VectorEnv contains a pool of EnvWorkers, which corresponds to
         # interact with the given envs (one worker <-> one env).
-        self.workers = [worker_fn(fn) for fn in env_fns]
+        self.workers = []
+        try:
+            for fn in env_fns:
+                self.workers.append(worker_fn(fn))
+        except BaseException:
+            # the caller gets no object to close, so end the started workers here
+            for worker in self.workers:
+                worker.close()
+            raise
         self.worker_class = type(self.workers[0])
         assert issubclass(self.worker_class, EnvWorker)
         assert all([isinstance(w, self.worker_class) for w in self.workers])

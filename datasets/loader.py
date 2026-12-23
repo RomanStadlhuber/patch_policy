@@ -60,8 +60,6 @@ class CacheReader:
         num_buffers: int,
         device: torch.device,
     ) -> None:
-        if num_buffers < 2:
-            raise ValueError(f"loader_buffers must be at least 2, got {num_buffers}")
         self.store = store
         self.batch_size = batch_size
         self.window = window
