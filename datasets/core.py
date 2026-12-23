@@ -206,7 +206,21 @@ class TrajectorySlicerDataset(Dataset):
     def __len__(self):
         return len(self.slices)
 
+    def window_frames(self, idx: int) -> Tuple[int, np.ndarray]:
+        """Episode of slice `idx`, and the `window` frames of its observations.
+
+        The first slices of an episode are shorter than the window: their first
+        frame is repeated, the same as in `get_sample`.
+        """
+        idx_episode, idx_start, idx_end = self.slices[idx]
+        frames = np.arange(idx_end - self.window, idx_end)
+        return idx_episode, np.maximum(frames, idx_start)
+
     def __getitem__(self, idx: int) -> Sample:
+        return self.get_sample(idx)
+
+    def get_sample(self, idx: int, skip: Collection[str] = ()) -> Sample:
+        """Slice `idx`, without the streams named in `skip` (not "action")."""
         idx_episode, idx_start, idx_end = self.slices[idx]
         # fetch only the frames this slice needs instead of the whole episode:
         # dataset[idx_episode] reprocesses every frame of the episode, while
@@ -222,6 +236,7 @@ class TrajectorySlicerDataset(Dataset):
             idx_episode,
             range(idx_start, idx_end),
             stream_frames={"action": action_frames},
+            skip=skip,
         )
         act = sample["action"]
 
@@ -327,12 +342,13 @@ class FileEmbeddingDataset(TrajectoryDataset):
     A goal that is constant per episode (`goal_per_episode`) is stored as one
     row per episode.
 
-    Reads go through os.pread rather than a memmap on purpose. Mapping the file
+    Reads go through os.preadv rather than a memmap on purpose. Mapping the file
     grows the process RSS as an epoch walks every row, and that memory is
     charged to us; explicit reads leave the caching to the page cache, which
     the kernel can reclaim under pressure.
 
-    See datasets/streams.py for the on-disk layout.
+    See datasets/streams.py for the on-disk layout. For training,
+    datasets/loader.py reads the cached streams directly into fixed buffers.
     """
 
     def __init__(

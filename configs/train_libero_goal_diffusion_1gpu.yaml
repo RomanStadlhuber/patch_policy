@@ -10,7 +10,6 @@ epochs: 200
 eval_freq: 10
 eval_on_env_freq: 10
 precompute_embeddings: true
-num_workers: 0
 window_size: 2
 goal_window_size: 2
 eval_window_size: 2
@@ -18,3 +17,14 @@ eval_window_size: 2
 # cached embeddings in fp16: halves the size of the embedding cache the precompute builds
 embedding_fp16: true
 embedding_cache: file
+# The file cache is read by one thread into this number of pinned buffers, one batch
+# each: one fills, one waits full, one can be copied to the GPU. At least 2.
+# There are no worker processes: num_workers of the base config has no effect here.
+loader_buffers: 3
+
+# 5 simulators need less RAM and VRAM than 10. num_envs must divide the episodes
+# per task (num_env_evals / 10 tasks).
+num_envs: 5
+# fewer denoising steps make the rollouts during training faster. The final
+# evaluation keeps the 100 steps of the base config.
+rollout_inference_steps: 10
