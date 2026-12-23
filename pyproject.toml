@@ -186,7 +186,7 @@ constraint-dependencies = [
     "pygame==2.5.2",
     "Pygments==2.18.0",
     "pymunk==6.8.0",
-    "PyOpenGL==3.1.7",
+    "PyOpenGL==3.1.9",
     "pyparsing==3.1.2",
     "pytest==8.2.1",
     "python-dateutil==2.9.0.post0",
