@@ -101,33 +101,60 @@ class StreamStore:
 
     def _read_disk(self, name: str, rows: np.ndarray) -> torch.Tensor:
         spec = self.specs[name]
-        dtype = np.dtype(spec.dtype)
-        stride = self._strides[name]
-        fd = self._descriptor(name)
+        out = np.empty((len(rows), *spec.shape), dtype=spec.dtype)
+        self._read_disk_into(name, rows, out)
+        return torch.from_numpy(out)
 
-        chunks: List[np.ndarray] = []
+    def _read_disk_into(self, name: str, rows: np.ndarray, out: np.ndarray) -> None:
+        """Read `rows` from the file directly into the memory of `out`."""
+        stride = self._strides[name]
+        target = memoryview(out.reshape(-1).view(np.uint8))
+        assert len(target) == len(rows) * stride, f"wrong buffer size for '{name}'"
         start = 0
         while start < len(rows):
             # consecutive rows are contiguous on disk, so one read serves them
             end = start + 1
             while end < len(rows) and rows[end] == rows[end - 1] + 1:
                 end += 1
-            raw = os.pread(fd, (end - start) * stride, int(rows[start]) * stride)
-            chunks.append(np.frombuffer(raw, dtype=dtype))
+            self._read_bytes(
+                name, int(rows[start]) * stride, target[start * stride : end * stride]
+            )
             start = end
-        flat = chunks[0] if len(chunks) == 1 else np.concatenate(chunks)
-        # np.frombuffer is read-only; torch needs a buffer it can own
-        return torch.from_numpy(flat.reshape(len(rows), *spec.shape).copy())
+
+    def _read_bytes(self, name: str, offset: int, target: memoryview) -> None:
+        """Fill `target` from byte `offset` of the file."""
+        fd = self._descriptor(name)
+        done = 0
+        while done < len(target):
+            # one call can return fewer bytes than requested
+            count = os.preadv(fd, [target[done:]], offset + done)
+            if count == 0:
+                raise EOFError(
+                    f"{self.root / self.specs[name].file} ends at byte {offset + done}, "
+                    f"expected {len(target) - done} more bytes"
+                )
+            done += count
+
+    def _rows(self, name: str, episode: int, frames: np.ndarray) -> np.ndarray:
+        if self.specs[name].indexing == "episode":
+            # one row per episode, repeated to match the requested frames
+            return np.full(len(frames), episode, dtype=np.int64)
+        return np.asarray(frames, dtype=np.int64) + self.offsets[episode]
 
     def read(self, name: str, episode: int, frames: np.ndarray) -> torch.Tensor:
         """Read `frames` of `episode` from one stream, however it is stored."""
-        spec = self.specs[name]
-        if spec.indexing == "episode":
-            # one row per episode, repeated to match the requested frames
-            row = np.full(len(frames), episode, dtype=np.int64)
-        else:
-            row = frames + self.offsets[episode]
-        return self._read_disk(name, row)
+        return self._read_disk(name, self._rows(name, episode, frames))
+
+    def read_into(
+        self, name: str, episode: int, frames: np.ndarray, out: np.ndarray
+    ) -> None:
+        """Like `read`, but into the memory of `out` instead of a new tensor."""
+        self._read_disk_into(name, self._rows(name, episode, frames), out)
+
+    def read_all(self, name: str) -> torch.Tensor:
+        """Read all rows of one stream. Only for small, episode-indexed streams."""
+        assert self.specs[name].indexing == "episode"
+        return self._read_disk(name, np.arange(self.num_episodes))
 
 
 class StreamWriter:
