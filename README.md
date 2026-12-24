@@ -212,7 +212,7 @@ Some options are not in the file, because they are off by default. Add them with
 
 ### Original configs (VQ-BeT, 8 GPUs, SLURM)
 
-The configs of the original project are unchanged in `configs/legacy/`. They have their own paths,
+The configs of the original project are in `configs/legacy/`. The only addition is `env.num_tasks` for LIBERO. They have their own paths,
 in `configs/legacy/env_vars/env_vars.yaml`. To use one, name the directory and the config:
 
 ```
