@@ -195,7 +195,7 @@ def rollout_batches(cfg, num_evals: int) -> list[tuple[int, int]]:
     ]
 
 
-@hydra.main(config_path="configs", version_base="1.2")
+@hydra.main(config_path="configs", config_name="train_diffusion", version_base="1.2")
 def main(cfg):
     # first of all: memory used before this call does not count for the limit
     if cfg.get("max_ram_gb"):

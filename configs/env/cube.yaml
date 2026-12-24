@@ -1,0 +1,30 @@
+# @package _global_
+# Cube (OGBench cube-double, task 5)
+env:
+  gym:
+    _target_: envs.cube.cube_env.CubeWrapper
+    id: cube
+    task_id: 5
+    env:
+      _target_: gymnasium.make
+      id: cube-double-v1
+      reward_task_id: 5
+      max_episode_steps: 300
+      mode: task
+dataset:
+  _target_: datasets.cube.CubeDataset
+  data_directory: ${env_vars.dataset_root}/cube_dataset
+  # all raw frames in RAM (51 GB) do not fit this PC: read each episode from disk
+  prefetch: false
+model:
+  act_dim: 5
+  views: 1
+  goal_dim: 0
+
+action_window_size: 3
+epochs: 300
+
+# embeddings do not fit in RAM: keep them in a fp16 file cache, read by one thread
+embedding_cache: file
+embedding_fp16: true
+loader_buffers: 3        # pinned batches in RAM, at least 2

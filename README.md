@@ -32,7 +32,7 @@ Run commands through `uv run` (e.g. `uv run python train_policy.py ...`), or act
 environment with `source .venv/bin/activate`.
 
 Tested on Ubuntu 22.04 with CUDA 12.8. Training runs log to TensorBoard in each run directory; Weights & Biases logging is off by default.
-To turn it on, log in with `wandb login`, set `wandb_entity` to your wandb username in `./configs/env_vars/env_vars.yaml`, and run with `WANDB_MODE=online`.
+To turn it on, log in with `wandb login`, set `wandb.entity` to your wandb username in `./configs/train_diffusion.yaml`, and run with `WANDB_MODE=online`.
 
 ### Code format
 
@@ -85,8 +85,8 @@ repository. This repo uses:
 
 The dataloading code reads from a single `dataset_root` directory — no code changes are needed, you only set this path.
 
-- In `./configs/env_vars/env_vars.yaml`, set `dataset_root` to the unzipped directory (here `~/data/patch_policy_datasets`, written as an absolute path), and set `save_path` to where you want training/rollout results saved (e.g. the root directory of this repo).
-- You can also override it per run: `uv run python train_policy.py --config-name train_pusht env_vars.dataset_root=/other/path`.
+- In `./configs/train_diffusion.yaml`, under `env_vars`, set `dataset_root` to the unzipped directory (here `~/data/patch_policy_datasets`, written as an absolute path), and set `save_path` to where you want training/rollout results saved (e.g. the root directory of this repo).
+- You can also override it per run: `uv run python train_policy.py env=pusht env_vars.dataset_root=/other/path`.
 
 The expected layout under `dataset_root` is:
 ```
@@ -167,36 +167,50 @@ Actions are not part of the cache content.
 
 Policy training and online evaluation both run through `train_policy.py`, driven by the configs in `configs/`. A run trains the policy on top of a **frozen visual encoder** and periodically rolls it out in the simulator.
 
-- **Diffusion policy** variants are available for every environment — append `_diffusion` to the config name (e.g. `train_pusht_diffusion`). The default configs use a VQ-BeT policy head.
-- Checkpoints are written under `save_path`.
-
-### Single-GPU configs
-
-The config names above assume a node of 8 GPUs. We also provide `_1gpu` variants of
-every config, tuned to fit within 32 GB of VRAM:
+- The policy is a **Diffusion Policy**. `env` selects the environment.
+- Checkpoints are written to the run directory, `outputs/<environment>/<date>/<time>`.
 
 > **Fork Note:** The code in this repository, specifically the dataloader logic,
 > was optimized for training and inference on a single 3090 RTX.
->
-> Specifically, this repository uses Diffusion-Policy as its main driver, though
-> VQ-BeT does work too.
 
 ```
-python train_policy.py --config-name train_pusht_1gpu
-python train_policy.py --config-name train_blockpush_1gpu
-python train_policy.py --config-name train_cube_1gpu
-MUJOCO_GL=egl python train_policy.py --config-name train_libero_goal_1gpu
+python train_policy.py env=pusht
+python train_policy.py env=blockpush
+python train_policy.py env=cube
+python train_policy.py env=libero_goal
 ```
 
-These runs use DINOv2 ViT-S (`dino_patch`) and precompute the frozen encoder's
-features once at startup. Observation windows are shortened where memory requires
-it — LIBERO Goal VQ-BeT drops from 10 to 2, and Cube from 5 to 2 — and batch sizes
-are set per environment. `_diffusion` variants are available here too (e.g.
-`train_pusht_diffusion_1gpu`).
+### Configs
+
+| File | Content |
+| ---- | ------- |
+| `configs/train_diffusion.yaml` | all values that the environments share |
+| `configs/env/<name>.yaml` | what differs for one environment. These values win |
+| `configs/encoder/<name>.yaml` | the frozen visual encoder |
+| `configs/legacy/` | the original configs: VQ-BeT, 8 GPUs, SLURM |
+
+Change a single value for one run on the command line: `python train_policy.py env=cube epochs=100`.
+Some options are not in the file, because they are off by default. Add them with a plus sign:
+
+- `+log_step_times=true`: log the loader time and the GPU time of each step. This makes training slower.
+- `+nvtx_profile=true`: mark the training phases for a capture with `nsys`.
+
+### Original configs (VQ-BeT, 8 GPUs, SLURM)
+
+The configs of the original project are unchanged in `configs/legacy/`. They have their own paths,
+in `configs/legacy/env_vars/env_vars.yaml`. To use one, name the directory and the config:
+
+```
+python train_policy.py --config-path configs/legacy --config-name train_pusht_1gpu
+```
+
+- `train_<env>` trains VQ-BeT, `train_<env>_diffusion` trains the Diffusion Policy. Both assume a node with 8 GPUs.
+- The `_1gpu` variants fit within 32 GB of VRAM.
+- Launcher configs for a SLURM cluster are in `configs/legacy/cluster/`.
 
 #### RAM limit
 
-Local runs have a RAM limit: `max_ram_gb: 20` in `configs/cluster/local.yaml`. It covers the training
+Local runs have a RAM limit: `max_ram_gb: 20` in `configs/train_diffusion.yaml`. It covers the training
 process and all simulators together. The run cannot use swap. SLURM runs do not have this limit.
 
 At the start, `train_policy.py` moves itself into its own Linux memory group. It asks `systemd` for this group.
@@ -210,21 +224,19 @@ A run saves `snapshot.pt` in its run directory after each epoch. To resume a sto
 the same config and the same run directory:
 
 ```
-python train_policy.py --config-name train_libero_goal_diffusion_1gpu \
+python train_policy.py env=libero_goal \
   hydra.run.dir=/path/to/outputs/libero_goal/2026-01-31/12-00-00
 ```
-
-Launcher configs for submitting to a SLURM cluster are in `configs/cluster/`.
 
 ### Choosing the visual encoder
 
 The encoder is frozen and selected via the `encoder` config group (`configs/encoder/`); off-the-shelf encoders need no training. The default is DINOv2 patch features (`dino_patch`). Override it on the command line:
 
 ```
-python train_policy.py --config-name train_pusht encoder=webssl_patch
-python train_policy.py --config-name train_pusht encoder=vjepa2_patch
-python train_policy.py --config-name train_pusht encoder=dinov3_patch
-python train_policy.py --config-name train_pusht encoder=siglip2_patch
+python train_policy.py env=pusht encoder=webssl_patch
+python train_policy.py env=pusht encoder=vjepa2_patch
+python train_policy.py env=pusht encoder=dinov3_patch
+python train_policy.py env=pusht encoder=siglip2_patch
 ```
 
 Each of these uses dense patch features. Two pooled variants are also provided for comparison: `*_patch_avg_pool` (patch tokens mean-pooled into a single vector) is available for every encoder above as well as `dino`, and `*_cls` (the CLS token instead of patch tokens) is available for `dino`, `dinov3`, and `webssl`. ResNet-18 baselines (`resnet18_imagenet`, `resnet18_random`) and pretrained [DynaMo](https://dynamo-ssl.github.io/) encoders are also supported — see `configs/encoder/` for the full list.
