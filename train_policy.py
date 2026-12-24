@@ -4,7 +4,7 @@ import os
 import random
 import time
 import warnings
-from collections import defaultdict, deque
+from collections import defaultdict
 from pathlib import Path
 
 import hydra
@@ -17,7 +17,6 @@ from omegaconf import OmegaConf
 import wandb
 from utils.video import VideoRecorder
 from utils.metrics_logger import MetricsLogger
-import pickle
 from datasets.core import (
     FileEmbeddingDataset,
     TrajectoryEmbeddingDataset,
@@ -26,7 +25,6 @@ from datasets.core import (
     split_traj_datasets,
 )
 from datasets.loader import CacheLoader, CacheReader
-from envs.venv import SubprocVectorEnv
 from utils.normalizer import LinearNormalizer
 from utils.ram_limit import limit_ram
 from datetime import timedelta
@@ -38,14 +36,9 @@ from hydra.types import RunMode
 import torch.distributed as dist
 
 from resources_test import format_params, count_parameters
-from training.env_rules import (
-    best_score,
-    check_eval_config,
-    episode_results,
-    eval_score,
-    rollout_batches,
-    rollout_metrics,
-)
+from training.build import is_diffusion
+from training.env_rules import best_score, check_eval_config, eval_score
+from training.rollout import evaluate, log_rollout, make_goal_fn, wait_for_others
 
 OmegaConf.register_new_resolver("eval", eval, replace=True)
 
@@ -202,7 +195,7 @@ def main(cfg):
     print(OmegaConf.to_yaml(cfg))
     seed_everything(cfg.seed)
 
-    use_diffusion = "diffusion" in cfg.model["_target_"]
+    use_diffusion = is_diffusion(cfg)
 
     save_path = Path(os.getcwd())
     model_name = os.getcwd().split("outputs/")[-1]
@@ -452,136 +445,13 @@ def main(cfg):
         test_loader = accelerator.prepare(test_loader)
     logger.info(f"dataloader batch size: {cfg.gpu_batch_size}")
 
-    if use_image_goal:
-        with torch.no_grad():
-            # one goal embedding per task, from the goal image the dataset holds
-            assert len(dataset.goals) == cfg.env.num_tasks, "the dataset needs one goal per task"
-            goals_cache = []
-            for last_obs in dataset.goals:  # 1 V C H W
-                last_obs = last_obs.to(cfg.device)
-                embd = encoder(last_obs)[0]  # V P E
-                assert embd.ndim == 3, "expect V P E here"
-                embd = einops.rearrange(embd, "V P E -> (V P) E")  # don't flatten patch dim
-                goals_cache.append(embd)
-
-        def goal_fn(goal_idx):
-            return goals_cache[goal_idx]
-
-    else:
-        empty_tensor = torch.zeros(1)
-
-        def goal_fn(goal_idx):
-            return empty_tensor
+    goal_fn = make_goal_fn(cfg, dataset, encoder)
 
     # train_data/test_data hold the embeddings now, and the image-goal branch
     # above (if any) already read the goal images it needs from dataset, so the
     # prefetched raw episodes can be freed instead of staying resident for the run.
     if precompute_embeddings and getattr(dataset, "prefetch", False):
         dataset.obses = None
-
-    def eval_on_env(cfg, num_evals=cfg.num_env_evals, videorecorder=None, epoch=None):
-        # The simulators run only during an evaluation. Each process keeps up to
-        # 2 GB of RAM, and only the end of the process releases all of it.
-        def env_fn():
-            return hydra.utils.instantiate(cfg.env.gym)
-
-        env = SubprocVectorEnv([env_fn for _ in range(cfg.num_envs)])
-        try:
-            return run_rollouts(env, cfg, num_evals, videorecorder, epoch)
-        finally:
-            env.close()
-
-    @torch.no_grad()
-    def run_rollouts(env, cfg, num_evals, videorecorder, epoch):
-        def embed(enc, obs):
-            obs = torch.as_tensor(obs, dtype=torch.float32, device=cfg.device)  # N V C H W
-            return einops.rearrange(enc(obs), "N V P E -> N (V P) E")
-
-        avg_reward = 0
-        action_list = []
-        completion_id_list = []
-        progress = []
-        success = []
-        env.seed([cfg.seed + i for i in range(cfg.num_envs)])
-        batches = rollout_batches(cfg, num_evals)
-        for batch_idx, (goal_idx, seeds, video_name) in enumerate(batches):
-            action_list = []
-            if videorecorder is not None:
-                videorecorder.init(enabled=True)
-            obs_stack = deque(maxlen=cfg.eval_window_size)
-            if seeds is not None:
-                env.seed(seeds)
-            raw_obs = env.reset(goal_idx=goal_idx)
-            this_obs = raw_obs  # N V C H W
-            print(f"Eval batch {batch_idx + 1}/{len(batches)}: goal {goal_idx}, " f"{cfg.num_envs} episodes")
-            assert this_obs.min() >= 0 and this_obs.max() <= 1, "expect 0-1 range observation"
-            this_obs_enc = embed(encoder, this_obs)  # N (V P) E. from now on V is folded into P
-            obs_stack.append(this_obs_enc)
-            done, total_reward = np.array([False]), 0
-            goal = goal_fn(goal_idx)  # V C H W
-            while not done.all():
-                obs = torch.stack(tuple(obs_stack)).float().to(cfg.device)
-                obs = einops.rearrange(obs, "T N P E -> N T P E")
-                goal = torch.as_tensor(goal, dtype=torch.float32, device=cfg.device)
-                # goal = embed(encoder, goal)
-                goal = einops.repeat(goal, "... -> N T ...", N=cfg.num_envs, T=cfg.eval_window_size)
-                action, _, _ = model(obs, goal, None)
-                # action was T, Chunk, Action_dim for single env
-                # now it's N, T, C, A for vector env
-                if use_diffusion:
-                    # N, n_action_steps, A: chunk positions obs_horizon - 1 onward,
-                    # i.e. the actions for t .. t + n_action_steps - 1
-                    exec_actions = action.cpu().detach().numpy()
-                    for t in range(exec_actions.shape[1]):
-                        exec_action = exec_actions[:, t]
-                        raw_obs, reward, done, info = env.step(exec_action)
-                        obs_stack.append(embed(encoder, raw_obs))
-                        if videorecorder.enabled:
-                            videorecorder.record(info[0]["image"])
-                        total_reward += reward.sum()
-                        goal = goal_fn(goal_idx)
-                        if done.all():
-                            break
-                else:
-                    if cfg.action_window_size > 1:
-                        action_list.append(action[:, -1].cpu().detach().numpy())
-                        if len(action_list) > cfg.action_window_size:
-                            action_list = action_list[1:]
-                        curr_action = np.array(action_list)  # W, N, C, A
-                        curr_action = curr_action.mean(axis=0)[:, 0]  # N, A
-                        new_action_list = []
-                        for a_chunk in action_list:
-                            new_action_list.append(
-                                np.concatenate(
-                                    (a_chunk[:, 1:], np.zeros((a_chunk.shape[0], 1, a_chunk.shape[-1]))), axis=1
-                                )
-                            )
-                            # ! better but not tested yet:
-                            # new_action_list.append(np.roll(a_chunk, -1, axis=1))
-                        action_list = new_action_list
-                    else:
-                        curr_action = action[:, -1, 0, :].cpu().detach().numpy()
-
-                    this_obs, reward, done, info = env.step(curr_action)
-                    this_obs_enc = embed(encoder, this_obs)
-                    obs_stack.append(this_obs_enc)
-
-                    if videorecorder.enabled:
-                        videorecorder.record(info[0]["image"])
-                    total_reward += reward.sum()
-                goal = goal_fn(goal_idx)
-            avg_reward += total_reward
-            batch_progress, batch_success = episode_results(cfg.env.gym.id, info)
-            progress += batch_progress
-            success += batch_success
-            completion_id_list += [info[i]["all_completions_ids"] for i in range(len(info))]
-            videorecorder.save("eval_{}_{}.mp4".format(epoch, video_name))
-        return (
-            avg_reward / num_evals,
-            completion_id_list,
-            progress,
-            success,
-        )
 
     # Restore bookkeeping from snapshot when resuming, else start fresh.
     metrics_history = resume_metrics_history if resume_metrics_history is not None else []
@@ -650,15 +520,6 @@ def main(cfg):
     # peak of the setup phase (embedding precompute), resets the counters
     metrics_logger.log_peak_vram(step=start_epoch * steps_per_epoch)
 
-    def set_inference_steps(num_inference_steps):
-        # denoising steps for rollouts; set on the model object in use, so it
-        # also applies to checkpoints loaded through load_path
-        if use_diffusion:
-            accelerator.unwrap_model(model).set_inference_steps(num_inference_steps)
-
-    def rollout_scalars(metrics):
-        return {"rollout/{}".format(k.replace(" ", "_")): v for k, v in metrics.items()}
-
     # per-step data/GPU timers sync the GPU twice per step, which slows training
     log_step_times = cfg.get("log_step_times", False)
     # nsys capture: NVTX ranges name the step phases, and the training part of
@@ -672,27 +533,33 @@ def main(cfg):
         accelerator.wait_for_everyone()
         model.eval()
         if (epoch + 1) % cfg.eval_on_env_freq == 0:
-            set_inference_steps(cfg.get("rollout_inference_steps", 100))
             rollout_start = time.perf_counter()
-            avg_reward, completion_id_list, progress, success = eval_on_env(
+            results = evaluate(
                 cfg,
-                videorecorder=video,
-                epoch=epoch,
+                accelerator,
+                model,
+                encoder,
+                goal_fn,
+                video,
+                epoch,
+                cfg.num_env_evals,
+                cfg.get("rollout_inference_steps", 100),
             )
             metrics_logger.log_scalars(
                 {"time/rollout_s": time.perf_counter() - rollout_start},
                 step=epoch_start_step,
                 epoch=epoch,
             )
-            reward_history.append(avg_reward)
-            with open("{}/completion_idx_{}.json".format(save_path, epoch), "wb") as fp:
-                pickle.dump(completion_id_list, fp)
-            metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=epoch_start_step, epoch=epoch)
-            metrics = rollout_metrics(cfg.env.gym.id, progress, success)
-            if metrics is not None:
-                print("final coverage mean: ", sum(success) / len(success))
-                metrics_logger.log_scalars(rollout_scalars(metrics), step=epoch_start_step, epoch=epoch)
-                metrics_history.append(metrics)
+            avg_reward, metrics = log_rollout(
+                cfg,
+                results,
+                save_path / f"completion_idx_{epoch}.json",
+                metrics_logger,
+                epoch_start_step,
+                epoch,
+                metrics_history,
+                reward_history,
+            )
 
             # Save the ckpt only when this eval beats all previous evals on the
             # env-specific metric used to judge performance.
@@ -707,13 +574,7 @@ def main(cfg):
             else:
                 print(f"Eval metric {current_eval_metric} <= prev best {best_eval_metric}, " f"NOT saving ckpt")
 
-            # Synchronize all processes after eval_on_env with extended timeout
-            logger.info(f"Process {accelerator.local_process_index} finished eval_on_env, waiting for others...")
-            if torch.distributed.is_initialized():
-                torch.distributed.barrier()
-            else:
-                accelerator.wait_for_everyone()
-            logger.info(f"Process {accelerator.local_process_index} synchronized after eval_on_env")
+            wait_for_others(accelerator, "eval_on_env")
 
         if epoch % cfg.eval_freq == 0:
             eval_start = time.perf_counter()
@@ -884,39 +745,38 @@ def main(cfg):
 
     # the last epoch leaves the model in training mode, with dropout on
     model.eval()
-    set_inference_steps(cfg.get("final_inference_steps", 100))
+    final_step = cfg.epochs * steps_per_epoch
     final_eval_start = time.perf_counter()
-    avg_reward, completion_id_list, progress, success = eval_on_env(
+    results = evaluate(
         cfg,
-        num_evals=cfg.num_final_evals,
-        videorecorder=video,
-        epoch=cfg.epochs,
+        accelerator,
+        model,
+        encoder,
+        goal_fn,
+        video,
+        cfg.epochs,
+        cfg.num_final_evals,
+        cfg.get("final_inference_steps", 100),
     )
     metrics_logger.log_scalars(
         {"time/final_eval_s": time.perf_counter() - final_eval_start},
-        step=cfg.epochs * steps_per_epoch,
+        step=final_step,
         epoch=cfg.epochs,
     )
-
-    # Synchronize all processes after final eval_on_env
-    logger.info(f"Process {accelerator.local_process_index} finished final eval_on_env, waiting for others...")
-    if torch.distributed.is_initialized():
-        torch.distributed.barrier()
-    else:
-        accelerator.wait_for_everyone()
-    logger.info(f"Process {accelerator.local_process_index} synchronized after final eval_on_env")
+    wait_for_others(accelerator, "final eval_on_env")
 
     print(f"Final eval, always saving ckpt to {save_path}/model_final.pt")
     save_model("final", force=True)
-    reward_history.append(avg_reward)
-    metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs)
-    metrics = rollout_metrics(cfg.env.gym.id, progress, success)
-    if metrics is not None:
-        metrics_logger.log_scalars(rollout_scalars(metrics), step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs)
-        metrics_history.append(metrics)
-
-    with open("{}/completion_idx_final.json".format(save_path), "wb") as fp:
-        pickle.dump(completion_id_list, fp)
+    log_rollout(
+        cfg,
+        results,
+        save_path / "completion_idx_final.json",
+        metrics_logger,
+        final_step,
+        cfg.epochs,
+        metrics_history,
+        reward_history,
+    )
     final_eval_on_env = best_score(cfg.env.gym.id, metrics_history, reward_history)
     metrics_logger.log_scalars(
         {"rollout/best_final_eval": final_eval_on_env},
