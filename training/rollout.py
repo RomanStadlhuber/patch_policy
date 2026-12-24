@@ -10,8 +10,6 @@ import hydra
 import numpy as np
 import torch
 
-# this import also sets the multiprocessing start method to "spawn", for the
-# simulators and for the DataLoader workers
 from envs.venv import SubprocVectorEnv
 from training.build import is_diffusion
 from training.env_rules import episode_results, rollout_batches, rollout_metrics, score_name
