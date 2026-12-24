@@ -1,0 +1,18 @@
+# @package _global_
+# Push-T
+env:
+  gym:
+    _target_: envs.pusht.PushWrapper
+    id: pusht
+    env:
+      _target_: envs.pusht.PushTKeypointsEnv
+dataset:
+  _target_: datasets.pusht.PushTDataset
+  data_directory: ${env_vars.dataset_root}/pusht_dataset
+model:
+  act_dim: 2
+  views: 1
+  goal_dim: 0
+
+action_window_size: 5
+epochs: 1200

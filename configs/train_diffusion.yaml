@@ -1,0 +1,86 @@
+# Diffusion Policy on one GPU (RTX 3090). Pick the environment with env=<name>:
+#
+#   python train_policy.py env=pusht
+#
+# This file holds the values that the environments share.
+# configs/env/<name>.yaml holds what differs, and its values win.
+# The VQ-BeT, multi-GPU and SLURM configs are in configs/legacy/.
+defaults:
+  - _self_
+  - env: ???          # pusht | blockpush | cube | libero_goal
+  - encoder: dino_patch
+
+# ---------------------------------------------------------------- this machine
+env_vars:
+  dataset_root: ${oc.env:HOME}/data/patch_policy_datasets
+  save_path: ${oc.env:HOME}/git/patch_policy   # runs go to <save_path>/outputs/
+
+device: cuda
+# RAM limit in GB for the run and its simulators, without swap. A run that needs
+# more is stopped ("Killed", exit code 137). null turns the limit off.
+max_ram_gb: 20
+
+hydra:
+  run:
+    dir: ${env_vars.save_path}/outputs/${env.gym.id}/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  job:
+    chdir: True
+
+# wandb is off unless WANDB_MODE=online. entity: null uses your account default.
+wandb:
+  project: patch_policy
+  entity: null
+
+# ---------------------------------------------------------------- data
+seed: 42
+train_fraction: 0.9
+window_size: 2                      # observation steps
+eval_window_size: ${window_size}
+data:
+  window_size: ${window_size}
+  action_window_size: ${action_window_size}   # env file
+  vqbet_get_future_action_chunk: false        # diffusion needs false
+  goal_conditional: future
+  future_seq_len: ${window_size}
+
+# ---------------------------------------------------------------- training
+batch_size: 256
+# epochs: env file
+precompute_embeddings: true         # encode all images once, before training
+optim:
+  lr: 1e-4
+  weight_decay: 0.0
+  betas: [0.9, 0.999]               # only VQ-BeT reads this
+num_workers: 0                      # loader processes. No effect with embedding_cache: file
+load_path: null                     # model_<tag>.pt to load instead of a new model
+save_ckpt: true
+
+# ---------------------------------------------------------------- evaluation
+eval_freq: 10                       # test loss, every N epochs
+eval_on_env_freq: 10                # rollouts, every N epochs
+num_env_evals: 100                  # episodes per rollout evaluation
+num_final_evals: 100
+num_envs: 10                        # parallel simulators
+# denoising steps with DDIM. Training always uses num_train_timesteps.
+rollout_inference_steps: 100        # rollouts during training
+final_inference_steps: 100          # final evaluation
+ddim_eta: 0.0                       # 0.0 samples deterministically
+
+# ---------------------------------------------------------------- policy
+model:
+  _target_: models.diffusion_policy.diffusion_policy.DiffusionPolicy
+  # act_dim, views, goal_dim: env file
+  obs_dim: ${encoder.output_dim}
+  n_patches: ${encoder.n_patches}
+  obs_horizon: ${window_size}
+  action_horizon: ${action_window_size}
+  pred_horizon: ${eval:'${action_window_size} + ${window_size} - 1'}
+  n_layer: 8
+  n_head: 4
+  n_embd: 256
+  lr: ${optim.lr}
+  weight_decay: ${optim.weight_decay}
+  num_train_timesteps: 100
+  num_inference_steps: ${rollout_inference_steps}
+  ddim_eta: ${ddim_eta}
+  timestep_spacing: trailing
