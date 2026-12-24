@@ -1,17 +1,12 @@
 from typing import Literal
 from collections.abc import Sequence
-import numpy as np
 import math
 import torch
 import torch.nn as nn
 from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 from .diffusion_ema import EMAModel
 from utils.normalizer import LinearNormalizer
-from diffusers.optimization import get_scheduler
-from tqdm.auto import tqdm
-import torch.nn as nn
 import einops
-import torch.nn.functional as F
 from models.vq_behavior_transformer.gpt import generate_mask_matrix
 
 

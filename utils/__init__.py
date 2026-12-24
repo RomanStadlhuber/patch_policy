@@ -29,10 +29,10 @@ def count_parameters(model):
     return total_params, table
 
 
-def get_split_idx(l, seed, train_fraction=0.95):
+def get_split_idx(length, seed, train_fraction=0.95):
     rng = torch.Generator().manual_seed(seed)
-    idx = torch.randperm(l, generator=rng).tolist()
-    l_train = int(l * train_fraction)
+    idx = torch.randperm(length, generator=rng).tolist()
+    l_train = int(length * train_fraction)
     return idx[:l_train], idx[l_train:]
 
 

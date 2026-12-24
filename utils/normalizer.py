@@ -1,6 +1,5 @@
 from collections.abc import Callable
 
-import unittest
 import zarr
 import numpy as np
 import torch

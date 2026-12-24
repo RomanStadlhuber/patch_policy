@@ -2,8 +2,6 @@ import torch
 import einops
 import torch.nn as nn
 from transformers import AutoModel, AutoVideoProcessor
-import einops
-from transformers.video_utils import VideoMetadata
 
 
 class VJEPA2Encoder(nn.Module):

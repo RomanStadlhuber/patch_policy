@@ -34,6 +34,17 @@ environment with `source .venv/bin/activate`.
 Tested on Ubuntu 22.04 with CUDA 12.8. Training runs log to TensorBoard in each run directory; Weights & Biases logging is off by default.
 To turn it on, log in with `wandb login`, set `wandb_entity` to your wandb username in `./configs/env_vars/env_vars.yaml`, and run with `WANDB_MODE=online`.
 
+### Code format
+
+`black` and `flake8` check each commit. Turn this on once per clone:
+
+```
+uv run pre-commit install --allow-missing-config
+```
+
+To check all files: `uv run pre-commit run --all-files`. The settings are in `pyproject.toml` (black) and `.flake8`.
+Use built-in types in type hints: `list[int]` and `int | None`, not `List` and `Optional`.
+
 ## Datasets
 
 The datasets for all four simulation environments are hosted on the Hugging Face Hub:

@@ -79,7 +79,7 @@ class AverageFinalGoalDistance(py_metrics.StreamingMetric):
             is_last = np.where(lasts)
             goal_distance = np.asarray(self._env.goal_distance, np.float32)
 
-            if goal_distance.shape is ():  # pylint: disable=literal-comparison
+            if goal_distance.shape == ():
                 goal_distance = nest_utils.batch_nested_array(goal_distance)
 
             self.add_to_buffer(goal_distance[is_last])

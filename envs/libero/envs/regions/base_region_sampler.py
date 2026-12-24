@@ -5,8 +5,9 @@ import robosuite
 import xml.etree.ElementTree as ET
 
 from copy import copy
+from robosuite.models.objects import MujocoObject
 from robosuite.utils.errors import RandomizationError
-from robosuite.utils.placement_samplers import ObjectPositionSampler
+from robosuite.utils.placement_samplers import ObjectPositionSampler, UniformRandomSampler
 from robosuite.utils.transform_utils import quat_multiply
 import robosuite.utils.transform_utils as T
 

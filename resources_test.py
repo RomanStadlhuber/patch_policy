@@ -84,20 +84,20 @@ def main(cfg):
 
     # Encoder parameters
     enc_total, enc_trainable = count_parameters(encoder)
-    print(f"\nEncoder:")
+    print("\nEncoder:")
     print(f"  Total parameters:     {format_params(enc_total):>10} ({enc_total:,})")
     print(f"  Trainable parameters: {format_params(enc_trainable):>10} ({enc_trainable:,})")
 
     # Policy model parameters
     model_total, model_trainable = count_parameters(model)
-    print(f"\nPolicy Model:")
+    print("\nPolicy Model:")
     print(f"  Total parameters:     {format_params(model_total):>10} ({model_total:,})")
     print(f"  Trainable parameters: {format_params(model_trainable):>10} ({model_trainable:,})")
 
     # Combined
     combined_total = enc_total + model_total
     combined_trainable = enc_trainable + model_trainable
-    print(f"\nCombined (Encoder + Policy):")
+    print("\nCombined (Encoder + Policy):")
     print(f"  Total parameters:     {format_params(combined_total):>10} ({combined_total:,})")
     print(f"  Trainable parameters: {format_params(combined_trainable):>10} ({combined_trainable:,})")
 
@@ -109,7 +109,9 @@ def main(cfg):
     print("=" * 60)
 
     # Create environment and get one observation
-    env_fn = lambda: hydra.utils.instantiate(cfg.env.gym)
+    def env_fn():
+        return hydra.utils.instantiate(cfg.env.gym)
+
     env = SubprocVectorEnv([env_fn for _ in range(1)])  # Single env
     env.seed([cfg.seed])
 
@@ -173,7 +175,7 @@ def main(cfg):
     elapsed = end_time - start_time
     policy_freq = num_benchmark / elapsed
 
-    print(f"\nPolicy Model Only:")
+    print("\nPolicy Model Only:")
     print(f"  Total time:       {elapsed:.3f} seconds")
     print(f"  Iterations:       {num_benchmark}")
     print(f"  Control frequency: {policy_freq:.2f} Hz")
@@ -200,7 +202,7 @@ def main(cfg):
     elapsed = end_time - start_time
     full_freq = num_benchmark / elapsed
 
-    print(f"\nFull Pipeline (Encoder + Policy):")
+    print("\nFull Pipeline (Encoder + Policy):")
     print(f"  Total time:       {elapsed:.3f} seconds")
     print(f"  Iterations:       {num_benchmark}")
     print(f"  Control frequency: {full_freq:.2f} Hz")

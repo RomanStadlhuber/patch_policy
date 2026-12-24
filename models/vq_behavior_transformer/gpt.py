@@ -77,7 +77,8 @@ class CausalSelfAttention(nn.Module):
         # causal mask to ensure that attention is only applied to the left in the input sequence
         # self.register_buffer(
         #     "bias",
-        #     torch.tril(torch.ones(config.block_size, config.block_size)).view(1, 1, config.block_size, config.block_size),
+        #     torch.tril(torch.ones(config.block_size, config.block_size))
+        #     .view(1, 1, config.block_size, config.block_size),
         # )
         bias = generate_mask_matrix(config.n_patches, config.block_size)
         self.register_buffer(

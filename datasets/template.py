@@ -8,10 +8,9 @@ this interface alone.
 from pathlib import Path
 from collections.abc import Collection, Sequence
 
-import torch
 from torch.utils.data import TensorDataset
 
-from datasets.core import TrajectoryDataset, frames_for
+from datasets.core import TrajectoryDataset, frames_for  # noqa: F401 (get_frames needs it)
 from datasets.types import Sample, StreamFrames
 
 

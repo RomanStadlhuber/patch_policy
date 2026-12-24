@@ -355,20 +355,20 @@ def main(cfg):
 
     # Encoder parameters
     enc_total, enc_trainable = count_parameters(encoder)
-    print(f"\nEncoder:")
+    print("\nEncoder:")
     print(f"  Total parameters:     {format_params(enc_total):>10} ({enc_total:,})")
     print(f"  Trainable parameters: {format_params(enc_trainable):>10} ({enc_trainable:,})")
 
     # Policy model parameters
     model_total, model_trainable = count_parameters(model)
-    print(f"\nPolicy Model:")
+    print("\nPolicy Model:")
     print(f"  Total parameters:     {format_params(model_total):>10} ({model_total:,})")
     print(f"  Trainable parameters: {format_params(model_trainable):>10} ({model_trainable:,})")
 
     # Combined
     combined_total = enc_total + model_total
     combined_trainable = enc_trainable + model_trainable
-    print(f"\nCombined (Encoder + Policy):")
+    print("\nCombined (Encoder + Policy):")
     print(f"  Total parameters:     {format_params(combined_total):>10} ({combined_total:,})")
     print(f"  Trainable parameters: {format_params(combined_trainable):>10} ({combined_trainable:,})")
 
@@ -535,7 +535,9 @@ def main(cfg):
     def eval_on_env(cfg, num_evals=cfg.num_env_evals, videorecorder=None, epoch=None):
         # The simulators run only during an evaluation. Each process keeps up to
         # 2 GB of RAM, and only the end of the process releases all of it.
-        env_fn = lambda: hydra.utils.instantiate(cfg.env.gym)
+        def env_fn():
+            return hydra.utils.instantiate(cfg.env.gym)
+
         env = SubprocVectorEnv([env_fn for _ in range(cfg.num_envs)])
         try:
             return run_rollouts(env, cfg, num_evals, videorecorder, epoch)

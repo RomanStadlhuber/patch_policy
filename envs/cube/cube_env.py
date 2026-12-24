@@ -14,7 +14,6 @@ from gymnasium.envs import registration
 
 import einops
 import gym
-import math
 
 
 class CubeEnv(ManipSpaceEnv):
