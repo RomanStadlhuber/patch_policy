@@ -39,9 +39,6 @@ eval_window_size: ${window_size}
 data:
   window_size: ${window_size}
   action_window_size: ${action_window_size}   # env file
-  vqbet_get_future_action_chunk: false        # diffusion needs false
-  goal_conditional: future
-  future_seq_len: ${window_size}
 
 # ---------------------------------------------------------------- training
 batch_size: 256
@@ -50,7 +47,6 @@ precompute_embeddings: true         # encode all images once, before training
 optim:
   lr: 1e-4
   weight_decay: 0.0
-  betas: [0.9, 0.999]               # only VQ-BeT reads this
 num_workers: 0                      # loader processes. No effect with embedding_cache: file
 load_path: null                     # model_<tag>.pt to load instead of a new model
 save_ckpt: true

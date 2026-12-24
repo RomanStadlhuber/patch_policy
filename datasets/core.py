@@ -129,10 +129,8 @@ class TrajectorySlicerDataset(Dataset):
         pad actions at the end to ensure a fixed length instead of dropping short slices
 
     Goal conditioning is not handled here: any goal tensor the dataset returns
-    is carried through unchanged. The remaining arguments
-    (future_conditional, min_future_sep, future_seq_len, only_sample_tail,
-    use_image_goal) are recorded on the instance but do not affect slicing;
-    future_conditional only changes the value reported by get_seq_length.
+    is carried through unchanged. The argument only_sample_tail is recorded on
+    the instance but does not affect slicing.
     """
 
     def __init__(
@@ -141,27 +139,17 @@ class TrajectorySlicerDataset(Dataset):
         window: int,
         action_window: int,
         vqbet_get_future_action_chunk: bool = True,
-        future_conditional: bool = False,
-        min_future_sep: int = 0,
-        future_seq_len: int | None = None,
         only_sample_tail: bool = False,
         transform: Callable | None = None,
-        use_image_goal: bool = False,
         pad_seq_length: bool = True,  # pad actions at end to ensure fixed length
     ):
-        if future_conditional:
-            assert future_seq_len is not None, "must specify a future_seq_len"
         self.dataset = dataset
         self.window = window
         self.action_window = action_window
         self.vqbet_get_future_action_chunk = vqbet_get_future_action_chunk
-        self.future_conditional = future_conditional
-        self.min_future_sep = min_future_sep
-        self.future_seq_len = future_seq_len
         self.only_sample_tail = only_sample_tail
         self.transform = transform
         self.slices = []
-        self.use_image_goal = use_image_goal
         self.pad_seq_length = pad_seq_length
 
         min_seq_length = np.inf
@@ -187,10 +175,7 @@ class TrajectorySlicerDataset(Dataset):
             print(f"Ignored short sequences. To include all, set window <= {min_seq_length}.")
 
     def get_seq_length(self, idx: int) -> int:
-        if self.future_conditional:
-            return self.future_seq_len + self.window
-        else:
-            return self.window
+        return self.window
 
     def __len__(self):
         return len(self.slices)
