@@ -17,14 +17,6 @@ from omegaconf import OmegaConf
 import wandb
 from utils.video import VideoRecorder
 from utils.metrics_logger import MetricsLogger
-from datasets.core import (
-    FileEmbeddingDataset,
-    TrajectoryEmbeddingDataset,
-    TrajectorySlicerDataset,
-    embedding_cache_key,
-    split_traj_datasets,
-)
-from datasets.loader import CacheLoader, CacheReader
 from utils.normalizer import LinearNormalizer
 from utils.ram_limit import limit_ram
 from datetime import timedelta
@@ -38,6 +30,7 @@ import torch.distributed as dist
 from resources_test import format_params, count_parameters
 from training.build import is_diffusion
 from training.checkpoint import resume, save_model, save_snapshot
+from training.data import embed_and_split, make_loaders
 from training.env_rules import best_score, check_eval_config, eval_score
 from training.rollout import evaluate, log_rollout, make_goal_fn, wait_for_others
 
@@ -69,25 +62,6 @@ def nvtx_iter(iterable, name, nvtx_range):
             except StopIteration:
                 return
         yield item
-
-
-def export_fingerprint(data_directory: Path) -> list[str]:
-    """Key parts that change when an exported dataset is rewritten in place.
-
-    A re-export into the same directory changes the images, so it must not
-    reuse an embedding cache. The key also covers `actions.pth`, which the
-    cache does not hold, to keep the keys of existing caches. Empty for
-    datasets without `export.yaml`, which keeps their existing cache keys.
-    """
-    export = data_directory / "export.yaml"
-    if not export.is_file():
-        return []
-    actions = data_directory / "actions.pth"
-    stat = actions.stat() if actions.is_file() else None
-    return [
-        export.read_text(),
-        f"{stat.st_size}:{stat.st_mtime_ns}" if stat is not None else "",
-    ]
 
 
 @hydra.main(config_path="configs", config_name="train_diffusion", version_base="1.2")
@@ -215,7 +189,7 @@ def main(cfg):
     optimizer = model.configure_optimizers(
         weight_decay=cfg.optim.weight_decay,
         learning_rate=cfg.optim.lr,
-        betas=cfg.optim.betas,
+        betas=cfg.optim.get("betas", (0.9, 0.999)),  # only VQ-BeT reads them
     )
 
     model, optimizer = accelerator.prepare(model, optimizer)
@@ -252,135 +226,14 @@ def main(cfg):
 
     ##############################################
 
-    # dataset/video already built above (before get_all_actions()); reuse them here
-    # the goal is an image, so the encoder embeds it like the camera images
-    use_image_goal = cfg.data.get("use_image_goal", False)
-
     precompute_embeddings = cfg.get("precompute_embeddings", True)
-    # the cached embeddings live in host RAM, not VRAM, and dominate it: fp16
-    # halves that at no cost to a frozen encoder's conditioning features
-    embedding_fp16 = cfg.get("embedding_fp16", False)
-    embedding_dtype = torch.float16 if embedding_fp16 else None
-    # "file" keeps the image embeddings in a cache folder instead, so host RAM
-    # stops being the ceiling on dataset size and the encoder pass is reused
-    # across runs. Actions are not cached: the dataset reader serves them.
-    use_file_cache = precompute_embeddings and cfg.get("embedding_cache", "ram") in (
-        "file",
-        "memmap",  # what the option was called before the streams landed
-    )
-    if use_file_cache and accelerator.num_processes > 1:
-        raise NotImplementedError(
-            "embedding_cache: file works with one process only, but "
-            f"num_processes is {accelerator.num_processes}. Its loader does not "
-            "split the batches between processes."
-        )
-    loader_buffers = cfg.get("loader_buffers", 3)
-    if use_file_cache and loader_buffers < 2:
-        # fail before the encoder pass, which can take long
-        raise ValueError(f"loader_buffers must be at least 2, got {loader_buffers}")
-    precompute_start = time.perf_counter()
-    if use_file_cache:
-        cache_dir = cfg.get("embedding_cache_dir", None) or (Path(cfg.env_vars.dataset_root) / "embedding_cache")
-        np_dtype = np.float16 if embedding_fp16 else np.float32
-        cache_key_parts = [
-            OmegaConf.to_yaml(cfg.encoder, resolve=True),
-            cfg.dataset.data_directory,
-            cfg.dataset.get("subset_fraction", None),
-            np_dtype().dtype.name,
-            use_image_goal,
-        ]
-        cache_key_parts += export_fingerprint(Path(cfg.dataset.data_directory))
-        cache_key = embedding_cache_key(*cache_key_parts)
-        # recorded in the manifest so a cache directory says what made it
-        encoder_ref = {
-            "hub_repo": cfg.encoder.get("hub_repo", ""),
-            "name": cfg.encoder.get("name", ""),
-            "feature_key": cfg.encoder.get("feature_key", ""),
-        }
-        embedded = FileEmbeddingDataset(
-            encoder,
-            dataset,
-            cache_dir,
-            cache_key,
-            dtype=np_dtype,
-            embed_goal=use_image_goal,
-            encoder=encoder_ref,
-            dataset_name=Path(cfg.dataset.data_directory).name,
-        )
-        # split after embedding: random_split_traj only sees len(dataset), which
-        # is unchanged, so a given seed picks the same episodes either way
-        train_data, test_data = split_traj_datasets(
-            embedded,
-            train_fraction=cfg.train_fraction,
-            random_seed=cfg.seed,
-        )
-    else:
-        train_data, test_data = split_traj_datasets(
-            dataset,
-            train_fraction=cfg.train_fraction,
-            random_seed=cfg.seed,
-        )
-        if precompute_embeddings:
-            train_data = TrajectoryEmbeddingDataset(
-                encoder,
-                train_data,
-                device="cpu",
-                embed_goal=use_image_goal,
-                dtype=embedding_dtype,
-            )
-            test_data = TrajectoryEmbeddingDataset(
-                encoder,
-                test_data,
-                device="cpu",
-                embed_goal=use_image_goal,
-                dtype=embedding_dtype,
-            )
-    precompute_s = time.perf_counter() - precompute_start
-    print(f"Embedding precompute took {precompute_s:.1f} s")
-    traj_slicer_kwargs = {
-        "window": cfg.data.window_size,
-        "action_window": cfg.data.action_window_size,
-        "vqbet_get_future_action_chunk": cfg.data.vqbet_get_future_action_chunk,
-        "future_conditional": (cfg.data.goal_conditional == "future"),
-        "min_future_sep": cfg.data.action_window_size,
-        "future_seq_len": cfg.data.future_seq_len,
-        "use_image_goal": use_image_goal,
-    }
-
-    train_data = TrajectorySlicerDataset(train_data, **traj_slicer_kwargs)
-    test_data = TrajectorySlicerDataset(test_data, **traj_slicer_kwargs)
-    if use_file_cache:
-        # one thread and fixed buffers, no worker processes
-        cache_reader = CacheReader(
-            embedded.store,
-            batch_size=cfg.gpu_batch_size,
-            window=cfg.data.window_size,
-            num_buffers=loader_buffers,
-            device=device,
-        )
-        train_loader = CacheLoader(train_data, cache_reader, shuffle=True, seed=cfg.seed, first_epoch=start_epoch)
-        test_loader = CacheLoader(test_data, cache_reader)
-    else:
-        num_workers = cfg.get("num_workers", 0)
-        loader_kwargs = dict(
-            batch_size=cfg.gpu_batch_size,
-            pin_memory=True,
-            num_workers=num_workers,
-            persistent_workers=num_workers > 0,
-        )
-        if num_workers > 0:
-            loader_kwargs["prefetch_factor"] = cfg.get("prefetch_factor", 4)
-        train_loader = torch.utils.data.DataLoader(train_data, shuffle=True, **loader_kwargs)
-        test_loader = torch.utils.data.DataLoader(test_data, shuffle=False, **loader_kwargs)
-        train_loader = accelerator.prepare(train_loader)
-        test_loader = accelerator.prepare(test_loader)
-    logger.info(f"dataloader batch size: {cfg.gpu_batch_size}")
-
+    use_image_goal = cfg.data.get("use_image_goal", False)
+    train_data, test_data, precompute_s = embed_and_split(cfg, dataset, encoder, accelerator)
+    train_loader, test_loader = make_loaders(cfg, train_data, test_data, accelerator, start_epoch)
     goal_fn = make_goal_fn(cfg, dataset, encoder)
 
-    # train_data/test_data hold the embeddings now, and the image-goal branch
-    # above (if any) already read the goal images it needs from dataset, so the
-    # prefetched raw episodes can be freed instead of staying resident for the run.
+    # train_data and test_data hold the embeddings now, and goal_fn has its goals,
+    # so free the prefetched raw episodes for the rest of the run
     if precompute_embeddings and getattr(dataset, "prefetch", False):
         dataset.obses = None
 
