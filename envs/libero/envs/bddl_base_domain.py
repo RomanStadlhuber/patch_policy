@@ -20,7 +20,6 @@ from .objects import *
 from .regions import *
 from .arenas import *
 
-
 DIR_PATH = os.path.dirname(os.path.realpath(__file__))
 
 TASK_MAPPING = {}
@@ -190,9 +189,7 @@ class BDDLBaseDomain(SingleArmEnv):
 
     def _assert_problem_name(self):
         """Implement this to make sure the loaded bddl file has the correct problem name specification."""
-        assert (
-            self.parsed_problem["problem_name"] == self.__class__.__name__.lower()
-        ), "Problem name mismatched"
+        assert self.parsed_problem["problem_name"] == self.__class__.__name__.lower(), "Problem name mismatched"
 
     def _load_fixtures_in_arena(self, mujoco_arena):
         """
@@ -212,31 +209,21 @@ class BDDLBaseDomain(SingleArmEnv):
         """
         raise NotImplementedError
 
-    def _generate_object_state_wrapper(
-        self, skip_object_names=["main_table", "floor", "countertop", "coffee_table"]
-    ):
+    def _generate_object_state_wrapper(self, skip_object_names=["main_table", "floor", "countertop", "coffee_table"]):
         object_states_dict = {}
         tracking_object_states_changes = []
         for object_name in self.objects_dict.keys():
             if object_name in skip_object_names:
                 continue
             object_states_dict[object_name] = ObjectState(self, object_name)
-            if (
-                self.objects_dict[object_name].category_name
-                in VISUAL_CHANGE_OBJECTS_DICT
-            ):
+            if self.objects_dict[object_name].category_name in VISUAL_CHANGE_OBJECTS_DICT:
                 tracking_object_states_changes.append(object_states_dict[object_name])
 
         for object_name in self.fixtures_dict.keys():
             if object_name in skip_object_names:
                 continue
-            object_states_dict[object_name] = ObjectState(
-                self, object_name, is_fixture=True
-            )
-            if (
-                self.fixtures_dict[object_name].category_name
-                in VISUAL_CHANGE_OBJECTS_DICT
-            ):
+            object_states_dict[object_name] = ObjectState(self, object_name, is_fixture=True)
+            if self.fixtures_dict[object_name].category_name in VISUAL_CHANGE_OBJECTS_DICT:
                 tracking_object_states_changes.append(object_states_dict[object_name])
 
         for object_name in self.object_sites_dict.keys():
@@ -302,9 +289,7 @@ class BDDLBaseDomain(SingleArmEnv):
         # Adjust base pose accordingly
 
         if self._arena_type == "table":
-            xpos = self.robots[0].robot_model.base_xpos_offset["table"](
-                self.table_full_size[0]
-            )
+            xpos = self.robots[0].robot_model.base_xpos_offset["table"](self.table_full_size[0])
             self.robots[0].robot_model.set_base_xpos(xpos)
             mujoco_arena = TableArena(
                 table_full_size=self.table_full_size,
@@ -314,9 +299,7 @@ class BDDLBaseDomain(SingleArmEnv):
                 **self._arena_properties,
             )
         elif self._arena_type == "kitchen":
-            xpos = self.robots[0].robot_model.base_xpos_offset["kitchen_table"](
-                self.kitchen_table_full_size[0]
-            )
+            xpos = self.robots[0].robot_model.base_xpos_offset["kitchen_table"](self.kitchen_table_full_size[0])
             self.robots[0].robot_model.set_base_xpos(xpos)
             mujoco_arena = KitchenTableArena(
                 table_full_size=self.kitchen_table_full_size,
@@ -334,9 +317,7 @@ class BDDLBaseDomain(SingleArmEnv):
                 **self._arena_properties,
             )
         elif self._arena_type == "coffee_table":
-            xpos = self.robots[0].robot_model.base_xpos_offset["coffee_table"](
-                self.coffee_table_full_size[0]
-            )
+            xpos = self.robots[0].robot_model.base_xpos_offset["coffee_table"](self.coffee_table_full_size[0])
             self.robots[0].robot_model.set_base_xpos(xpos)
             mujoco_arena = CoffeeTableArena(
                 xml=self._arena_xml,
@@ -344,9 +325,7 @@ class BDDLBaseDomain(SingleArmEnv):
             )
 
         elif self._arena_type == "living_room":
-            xpos = self.robots[0].robot_model.base_xpos_offset["living_room_table"](
-                self.living_room_table_full_size[0]
-            )
+            xpos = self.robots[0].robot_model.base_xpos_offset["living_room_table"](self.living_room_table_full_size[0])
             self.robots[0].robot_model.set_base_xpos(xpos)
             mujoco_arena = LivingRoomTableArena(
                 xml=self._arena_xml,
@@ -354,9 +333,7 @@ class BDDLBaseDomain(SingleArmEnv):
             )
 
         elif self._arena_type == "study":
-            xpos = self.robots[0].robot_model.base_xpos_offset["study_table"](
-                self.study_table_full_size[0]
-            )
+            xpos = self.robots[0].robot_model.base_xpos_offset["study_table"](self.study_table_full_size[0])
             self.robots[0].robot_model.set_base_xpos(xpos)
             mujoco_arena = StudyTableArena(
                 xml=self._arena_xml,
@@ -395,12 +372,8 @@ class BDDLBaseDomain(SingleArmEnv):
 
     def _setup_placement_initializer(self, mujoco_arena):
         self.placement_initializer = SequentialCompositeSampler(name="ObjectSampler")
-        self.conditional_placement_initializer = SiteSequentialCompositeSampler(
-            name="ConditionalSiteSampler"
-        )
-        self.conditional_placement_on_objects_initializer = SequentialCompositeSampler(
-            name="ConditionalObjectSampler"
-        )
+        self.conditional_placement_initializer = SiteSequentialCompositeSampler(name="ConditionalSiteSampler")
+        self.conditional_placement_on_objects_initializer = SequentialCompositeSampler(name="ConditionalObjectSampler")
         self._add_placement_initializer()
 
     def _setup_references(self):
@@ -415,14 +388,10 @@ class BDDLBaseDomain(SingleArmEnv):
         self.obj_body_id = dict()
 
         for object_name, object_body in self.objects_dict.items():
-            self.obj_body_id[object_name] = self.sim.model.body_name2id(
-                object_body.root_body
-            )
+            self.obj_body_id[object_name] = self.sim.model.body_name2id(object_body.root_body)
 
         for fixture_name, fixture_body in self.fixtures_dict.items():
-            self.obj_body_id[fixture_name] = self.sim.model.body_name2id(
-                fixture_body.root_body
-            )
+            self.obj_body_id[fixture_name] = self.sim.model.body_name2id(fixture_body.root_body)
 
     def _setup_observables(self):
         """
@@ -457,9 +426,7 @@ class BDDLBaseDomain(SingleArmEnv):
         @sensor(modality="object")
         def world_pose_in_gripper(obs_cache):
             return (
-                T.pose_inv(
-                    T.pose2mat((obs_cache[f"{pf}eef_pos"], obs_cache[f"{pf}eef_quat"]))
-                )
+                T.pose_inv(T.pose2mat((obs_cache[f"{pf}eef_pos"], obs_cache[f"{pf}eef_quat"])))
                 if f"{pf}eef_pos" in obs_cache and f"{pf}eef_quat" in obs_cache
                 else np.eye(4)
             )
@@ -468,9 +435,7 @@ class BDDLBaseDomain(SingleArmEnv):
         names.append("world_pose_in_gripper")
 
         for i, obj in enumerate(self.objects):
-            obj_sensors, obj_sensor_names = self._create_obj_sensors(
-                obj_name=obj.name, modality="object"
-            )
+            obj_sensors, obj_sensor_names = self._create_obj_sensors(obj_name=obj.name, modality="object")
 
             sensors += obj_sensors
             names += obj_sensor_names
@@ -485,9 +450,7 @@ class BDDLBaseDomain(SingleArmEnv):
                     active=False,
                 )
             else:
-                observables[name] = Observable(
-                    name=name, sensor=s, sampling_rate=self.control_freq
-                )
+                observables[name] = Observable(name=name, sensor=s, sampling_rate=self.control_freq)
 
         return observables
 
@@ -513,9 +476,7 @@ class BDDLBaseDomain(SingleArmEnv):
 
         @sensor(modality=modality)
         def obj_quat(obs_cache):
-            return T.convert_quat(
-                self.sim.data.body_xquat[self.obj_body_id[obj_name]], to="xyzw"
-            )
+            return T.convert_quat(self.sim.data.body_xquat[self.obj_body_id[obj_name]], to="xyzw")
 
         @sensor(modality=modality)
         def obj_to_eef_pos(obs_cache):
@@ -531,12 +492,8 @@ class BDDLBaseDomain(SingleArmEnv):
                 ]
             ):
                 return np.zeros(3)
-            obj_pose = T.pose2mat(
-                (obs_cache[f"{obj_name}_pos"], obs_cache[f"{obj_name}_quat"])
-            )
-            rel_pose = T.pose_in_A_to_pose_in_B(
-                obj_pose, obs_cache["world_pose_in_gripper"]
-            )
+            obj_pose = T.pose2mat((obs_cache[f"{obj_name}_pos"], obs_cache[f"{obj_name}_quat"]))
+            rel_pose = T.pose_in_A_to_pose_in_B(obj_pose, obs_cache["world_pose_in_gripper"])
             rel_pos, rel_quat = T.mat2pose(rel_pose)
             obs_cache[f"{obj_name}_to_{pf}eef_quat"] = rel_quat
             return rel_pos
@@ -544,9 +501,7 @@ class BDDLBaseDomain(SingleArmEnv):
         @sensor(modality=modality)
         def obj_to_eef_quat(obs_cache):
             return (
-                obs_cache[f"{obj_name}_to_{pf}eef_quat"]
-                if f"{obj_name}_to_{pf}eef_quat" in obs_cache
-                else np.zeros(4)
+                obs_cache[f"{obj_name}_to_{pf}eef_quat"] if f"{obj_name}_to_{pf}eef_quat" in obs_cache else np.zeros(4)
             )
 
         sensors = [obj_pos, obj_quat, obj_to_eef_pos, obj_to_eef_quat]
@@ -593,10 +548,7 @@ class BDDLBaseDomain(SingleArmEnv):
                 target_name = regions[region_name]["target"]
                 x_ranges, y_ranges = rectangle2xyrange(regions[region_name]["ranges"])
                 yaw_rotation = regions[region_name]["yaw_rotation"]
-                if (
-                    target_name in self.objects_dict
-                    or target_name in self.fixtures_dict
-                ):
+                if target_name in self.objects_dict or target_name in self.fixtures_dict:
                     conditioned_initial_place_state_on_sites.append(state)
                     continue
                 if self.is_fixture(object_name):
@@ -616,9 +568,7 @@ class BDDLBaseDomain(SingleArmEnv):
                     self.placement_initializer.append_sampler(fixture_sampler)
                 else:
                     # This is to place movable objects.
-                    region_sampler = get_region_samplers(
-                        problem_name, mapping_inv[target_name]
-                    )(
+                    region_sampler = get_region_samplers(problem_name, mapping_inv[target_name])(
                         object_name,
                         self.objects_dict[object_name],
                         x_ranges=x_ranges,
@@ -630,18 +580,12 @@ class BDDLBaseDomain(SingleArmEnv):
                     self.placement_initializer.append_sampler(region_sampler)
             if state[0] in ["open", "close"]:
                 # If "open" is implemented, we assume "close" is also implemented
-                if state[1] in self.object_states_dict and hasattr(
-                    self.object_states_dict[state[1]], "set_joint"
-                ):
+                if state[1] in self.object_states_dict and hasattr(self.object_states_dict[state[1]], "set_joint"):
                     obj = self.get_object(state[1])
                     if state[0] == "open":
-                        joint_ranges = obj.object_properties["articulation"][
-                            "default_open_ranges"
-                        ]
+                        joint_ranges = obj.object_properties["articulation"]["default_open_ranges"]
                     else:
-                        joint_ranges = obj.object_properties["articulation"][
-                            "default_close_ranges"
-                        ]
+                        joint_ranges = obj.object_properties["articulation"]["default_close_ranges"]
 
                     property_initializer = OpenCloseSampler(
                         name=obj.name,
@@ -651,18 +595,12 @@ class BDDLBaseDomain(SingleArmEnv):
                     self.object_property_initializers.append(property_initializer)
             elif state[0] in ["turnon", "turnoff"]:
                 # If "turnon" is implemented, we assume "turnoff" is also implemented.
-                if state[1] in self.object_states_dict and hasattr(
-                    self.object_states_dict[state[1]], "set_joint"
-                ):
+                if state[1] in self.object_states_dict and hasattr(self.object_states_dict[state[1]], "set_joint"):
                     obj = self.get_object(state[1])
                     if state[0] == "turnon":
-                        joint_ranges = obj.object_properties["articulation"][
-                            "default_turnon_ranges"
-                        ]
+                        joint_ranges = obj.object_properties["articulation"]["default_turnon_ranges"]
                     else:
-                        joint_ranges = obj.object_properties["articulation"][
-                            "default_turnoff_ranges"
-                        ]
+                        joint_ranges = obj.object_properties["articulation"]["default_turnoff_ranges"]
 
                     property_initializer = TurnOnOffSampler(
                         name=obj.name,
@@ -704,9 +642,7 @@ class BDDLBaseDomain(SingleArmEnv):
                 rotation=self.objects_dict[object_name].rotation,
                 rotation_axis=self.objects_dict[object_name].rotation_axis,
             )
-            self.conditional_placement_on_objects_initializer.append_sampler(
-                sampler, {"reference": other_object_name}
-            )
+            self.conditional_placement_on_objects_initializer.append_sampler(sampler, {"reference": other_object_name})
         # Place objects inside some containing regions
         for state in conditioned_initial_place_state_in_objects:
             object_name = state[1]
@@ -741,28 +677,18 @@ class BDDLBaseDomain(SingleArmEnv):
             for object_property_initializer in self.object_property_initializers:
                 if isinstance(object_property_initializer, OpenCloseSampler):
                     joint_pos = object_property_initializer.sample()
-                    self.object_states_dict[object_property_initializer.name].set_joint(
-                        joint_pos
-                    )
+                    self.object_states_dict[object_property_initializer.name].set_joint(joint_pos)
                 elif isinstance(object_property_initializer, TurnOnOffSampler):
                     joint_pos = object_property_initializer.sample()
-                    self.object_states_dict[object_property_initializer.name].set_joint(
-                        joint_pos
-                    )
+                    self.object_states_dict[object_property_initializer.name].set_joint(joint_pos)
                 else:
                     print("Warning!!! This sampler doesn't seem to be used")
             # robosuite didn't provide api for this stepping. we manually do this stepping to increase the speed of resetting simulation.
             mujoco.mj_step1(self.sim.model._model, self.sim.data._data)
 
             object_placements = self.placement_initializer.sample()
-            object_placements = self.conditional_placement_initializer.sample(
-                self.sim, object_placements
-            )
-            object_placements = (
-                self.conditional_placement_on_objects_initializer.sample(
-                    object_placements
-                )
-            )
+            object_placements = self.conditional_placement_initializer.sample(self.sim, object_placements)
+            object_placements = self.conditional_placement_on_objects_initializer.sample(object_placements)
             for obj_pos, obj_quat, obj in object_placements.values():
                 if obj.name not in list(self.fixtures_dict.keys()):
                     # This is for movable object resetting
@@ -824,9 +750,7 @@ class BDDLBaseDomain(SingleArmEnv):
             object_state.update_state()
 
     def get_robot_state_vector(self, obs):
-        return np.concatenate(
-            [obs["robot0_gripper_qpos"], obs["robot0_eef_pos"], obs["robot0_eef_quat"]]
-        )
+        return np.concatenate([obs["robot0_gripper_qpos"], obs["robot0_eef_pos"], obs["robot0_eef_quat"]])
 
     def is_fixture(self, object_name):
         """

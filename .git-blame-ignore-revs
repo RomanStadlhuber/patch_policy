@@ -1,0 +1,6 @@
+# Commits that change only the format. To hide them in git blame:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Format all Python files with black, line length 120
+11ee00613405fb34b20945e233ae89a573749221
+# Replace typing imports with built-in types
+dcfac10b4fb2f62bf760b6e373b47dcce9918dfe

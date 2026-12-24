@@ -34,11 +34,7 @@ class ObjectPropertySampler:
             self.mujoco_objects = []
         else:
             # Shallow copy the list so we don't modify the inputted list but still keep the object references
-            self.mujoco_objects = (
-                [mujoco_objects]
-                if isinstance(mujoco_objects, MujocoObject)
-                else copy(mujoco_objects)
-            )
+            self.mujoco_objects = [mujoco_objects] if isinstance(mujoco_objects, MujocoObject) else copy(mujoco_objects)
 
     def add_objects(self, mujoco_objects):
         """
@@ -46,15 +42,9 @@ class ObjectPropertySampler:
         Args:
             mujoco_objects (MujocoObject or list of MujocoObject): single model or list of MJCF object models
         """
-        mujoco_objects = (
-            [mujoco_objects]
-            if isinstance(mujoco_objects, MujocoObject)
-            else mujoco_objects
-        )
+        mujoco_objects = [mujoco_objects] if isinstance(mujoco_objects, MujocoObject) else mujoco_objects
         for obj in mujoco_objects:
-            assert (
-                obj not in self.mujoco_objects
-            ), "Object '{}' already in sampler!".format(obj.name)
+            assert obj not in self.mujoco_objects, "Object '{}' already in sampler!".format(obj.name)
             self.mujoco_objects.append(obj)
 
     def reset(self):

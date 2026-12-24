@@ -1,0 +1,20 @@
+# Cube diffusion policy, single-GPU embedding-precompute run.
+defaults:
+  - train_cube_diffusion
+  - override /encoder: dino_patch
+  - override /cluster: local
+  - _self_
+
+batch_size: 256
+epochs: 300 
+eval_freq: 10
+eval_on_env_freq: 10
+precompute_embeddings: true
+
+# cached embeddings in fp16: halves the size of the embedding cache the precompute builds
+embedding_fp16: true
+embedding_cache: file
+# The file cache is read by one thread into this number of pinned buffers, one batch
+# each: one fills, one waits full, one can be copied to the GPU. At least 2.
+# There are no worker processes: num_workers of the base config has no effect here.
+loader_buffers: 3

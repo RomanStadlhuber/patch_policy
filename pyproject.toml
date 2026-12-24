@@ -40,8 +40,6 @@ dependencies = [
     "shapely==2.0.7",
     "opencv-python==4.10.0.84",
     "scikit-image==0.24.0",
-    # wedge grasp env (Drake), editable from the sibling checkout
-    "supermanipulation",
 ]
 
 [project.optional-dependencies]
@@ -68,8 +66,13 @@ cube = [
 [dependency-groups]
 dev = [
     "ipdb==0.13.13",
+    "pre-commit==4.6.0",
     "pytest==8.2.1",
 ]
+
+[tool.black]
+line-length = 120
+target-version = ["py312"]
 
 [tool.uv]
 package = false
@@ -188,7 +191,7 @@ constraint-dependencies = [
     "pygame==2.5.2",
     "Pygments==2.18.0",
     "pymunk==6.8.0",
-    "PyOpenGL==3.1.7",
+    "PyOpenGL==3.1.9",
     "pyparsing==3.1.2",
     "pytest==8.2.1",
     "python-dateutil==2.9.0.post0",
@@ -244,8 +247,3 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }
 torchvision = { index = "pytorch-cu128" }
-supermanipulation = { path = "../supermanipulation", editable = true }
-
-[tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]

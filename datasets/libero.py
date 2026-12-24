@@ -2,15 +2,17 @@ import torch
 import einops
 import numpy as np
 from pathlib import Path
-from typing import Optional
 from torch.nn.utils.rnn import pad_sequence
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Sequence
+from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
 
 class LiberoGoalDataset(TrajectoryDataset):
+    # one goal image per task, repeated for every requested frame
+    goal_per_episode = True
+
     # data structure:
     # libero_goal
     #      task_name
@@ -22,12 +24,7 @@ class LiberoGoalDataset(TrajectoryDataset):
     #              robot0_gripper_qpos.npy
     #              object_states.npy
     #              actions.npy
-    def __init__(
-            self, 
-            data_directory, 
-            subset_fraction: Optional[float] = None,
-            view_idx: Optional[int] = None
-        ):
+    def __init__(self, data_directory, subset_fraction: float | None = None, view_idx: int | None = None):
         self.dir = Path(data_directory) / "libero_goal"
         self.view_idx = view_idx
         self.task_names = list(self.dir.iterdir())
@@ -74,9 +71,7 @@ class LiberoGoalDataset(TrajectoryDataset):
             self.states[i] = torch.cat(
                 [
                     self.states[i],
-                    torch.zeros(
-                        self.states[i].shape[0], MAX_DIM - self.states[i].shape[1]
-                    ),
+                    torch.zeros(self.states[i].shape[0], MAX_DIM - self.states[i].shape[1]),
                 ],
                 dim=1,
             )
@@ -99,25 +94,29 @@ class LiberoGoalDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
+        skip: Collection[str] = (),
     ) -> Sample:
         demo = self.demos[idx]
-        agentview_obs = torch.load(
-            str(demo / "agentview_image.pth"),
-        )
-        robotview_obs = torch.load(
-            str(demo / "robot0_eye_in_hand_image.pth"),
-        )
-        agentview = agentview_obs[frames]
-        robotview = robotview_obs[frames]
-        obs = torch.stack([agentview, robotview], dim=1)
-        obs = einops.rearrange(obs, "T V H W C -> T V C H W") / 255.0
-        if self.view_idx is not None:
-            obs = obs[:, self.view_idx : self.view_idx + 1]
+        sample: Sample = {}
+        if "obs" not in skip:
+            agentview_obs = torch.load(
+                str(demo / "agentview_image.pth"),
+            )
+            robotview_obs = torch.load(
+                str(demo / "robot0_eye_in_hand_image.pth"),
+            )
+            agentview = agentview_obs[frames]
+            robotview = robotview_obs[frames]
+            obs = torch.stack([agentview, robotview], dim=1)
+            obs = einops.rearrange(obs, "T V H W C -> T V C H W") / 255.0
+            if self.view_idx is not None:
+                obs = obs[:, self.view_idx : self.view_idx + 1]
+            sample["obs"] = obs
 
-        act = self.actions[idx][frames_for("action", frames, stream_frames)]
-        sample: Sample = {"obs": obs, "action": act}
-        if self.goals is not None:
+        if "action" not in skip:
+            sample["action"] = self.actions[idx][frames_for("action", frames, stream_frames)]
+        if "goal" not in skip and self.goals is not None:
             task_idx = idx // 50
             sample["goal"] = self.goals[task_idx].repeat(len(frames), 1, 1, 1, 1)
         return sample

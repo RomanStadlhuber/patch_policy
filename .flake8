@@ -1,0 +1,17 @@
+[flake8]
+max-line-length = 120
+# E203: whitespace before ':', which black deliberately emits (slice formatting).
+# E266: leading '##' in a block comment.
+extend-ignore = E203, E266
+exclude = .git, .venv, __pycache__, outputs, logs, backup, profiles, rollouts
+# Code copied from other projects. Style codes are off, but codes that find
+# real bugs (F821, F811, F632) stay on.
+per-file-ignores =
+    __init__.py: F401
+    # copied file, already broken in the original project. Nothing imports it.
+    envs/libero/utils/log_utils.py: F821
+    envs/libero/*: F401, F403, F405, F541, F841, E402, E501, E713, E722, E741
+    envs/block_pushing/*: F401, F841, E501
+    envs/pusht.py: F401, F841, E402, E501
+    models/vq_behavior_transformer/vector_quantize_pytorch/*: F401, F841, E501
+    utils/generate_manipspace.py: F401, F841, E402

@@ -1,0 +1,34 @@
+# @package _global_
+# LIBERO Goal
+env:
+  gym:
+    _target_: envs.libero.libero_env.LiberoEnv
+    id: libero_goal
+  num_tasks: 10                   # rollouts are split by task, one goal image each
+dataset:
+  _target_: datasets.libero.LiberoGoalDataset
+  data_directory: ${env_vars.dataset_root}/libero_dataset
+data:
+  use_image_goal: true            # the goal is an image, encoded like the cameras
+model:
+  act_dim: 7
+  views: 2
+  goal_dim: ${encoder.output_dim}
+
+action_window_size: 3
+epochs: 200
+optim:
+  lr: 5e-5
+  weight_decay: 2e-4
+
+# 5 simulators need less RAM and VRAM than 10. num_envs must divide the episodes
+# per task (num_env_evals / 10 tasks).
+num_envs: 5
+# fewer denoising steps make the rollouts during training faster.
+# The final evaluation keeps 100 steps.
+rollout_inference_steps: 10
+
+# embeddings do not fit in RAM: keep them in a fp16 file cache, read by one thread
+embedding_cache: file
+embedding_fp16: true
+loader_buffers: 3        # pinned batches in RAM, at least 2

@@ -167,6 +167,4 @@ def robosuite_parse_problem(problem_filename):
             "obj_of_interest": obj_of_interest,
         }
     else:
-        raise Exception(
-            f"Problem {behavior_activity} {activity_definition} does not match problem pattern"
-        )
+        raise Exception(f"Problem {behavior_activity} {activity_definition} does not match problem pattern")

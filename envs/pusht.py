@@ -4,7 +4,7 @@ import einops
 from gym import spaces
 from pymunk.space_debug_draw_options import SpaceDebugColor
 from pymunk.vec2d import Vec2d
-from typing import Tuple, Sequence, Dict, Union, Optional
+from collections.abc import Sequence
 import pygame
 import pymunk
 import numpy as np
@@ -15,6 +15,7 @@ import pymunk.pygame_util
 import collections
 from matplotlib import cm
 import torch
+
 # @markdown ### **Environment**
 # @markdown Defines a PyMunk-based Push-T environment `PushTEnv`.
 # @markdown
@@ -64,111 +65,6 @@ def farthest_point_sampling(points: np.ndarray, n_points: int, init_idx: int):
         chosen_points.append(next_pt)
     result = np.array(chosen_points)
     return result
-
-
-class PymunkKeypointManager:
-    def __init__(
-        self,
-        local_keypoint_map: Dict[str, np.ndarray],
-        color_map: Optional[Dict[str, np.ndarray]] = None,
-    ):
-        """
-        local_keypoint_map:
-            "<attribute_name>": (N,2) floats in object local coordinate
-        """
-        if color_map is None:
-            cmap = cm.get_cmap("tab10")
-            color_map = dict()
-            for i, key in enumerate(local_keypoint_map.keys()):
-                color_map[key] = (np.array(cmap.colors[i]) * 255).astype(np.uint8)
-
-        self.local_keypoint_map = local_keypoint_map
-        self.color_map = color_map
-
-    @property
-    def kwargs(self):
-        return {
-            "local_keypoint_map": self.local_keypoint_map,
-            "color_map": self.color_map,
-        }
-
-    @classmethod
-    def create_from_pusht_env(cls, env, n_block_kps=9, n_agent_kps=3, seed=0, **kwargs):
-        rng = np.random.default_rng(seed=seed)
-        local_keypoint_map = dict()
-        for name in ["block", "agent"]:
-            self = env
-            self.space = pymunk.Space()
-            if name == "agent":
-                self.agent = obj = self.add_circle((256, 400), 15)
-                n_kps = n_agent_kps
-            else:
-                self.block = obj = self.add_tee((256, 300), 0)
-                n_kps = n_block_kps
-
-            self.screen = pygame.Surface((512, 512))
-            self.screen.fill(pygame.Color("white"))
-            draw_options = DrawOptions(self.screen)
-            self.space.debug_draw(draw_options)
-            # pygame.display.flip()
-            img = np.uint8(pygame.surfarray.array3d(self.screen).transpose(1, 0, 2))
-            obj_mask = (img != np.array([255, 255, 255], dtype=np.uint8)).any(axis=-1)
-
-            tf_img_obj = cls.get_tf_img_obj(obj)
-            xy_img = np.moveaxis(np.array(np.indices((512, 512))), 0, -1)[:, :, ::-1]
-            local_coord_img = tf_img_obj.inverse(xy_img.reshape(-1, 2)).reshape(
-                xy_img.shape
-            )
-            obj_local_coords = local_coord_img[obj_mask]
-
-            # furthest point sampling
-            init_idx = rng.choice(len(obj_local_coords))
-            obj_local_kps = farthest_point_sampling(obj_local_coords, n_kps, init_idx)
-            small_shift = rng.uniform(0, 1, size=obj_local_kps.shape)
-            obj_local_kps += small_shift
-
-            local_keypoint_map[name] = obj_local_kps
-
-        return cls(local_keypoint_map=local_keypoint_map, **kwargs)
-
-    @staticmethod
-    def get_tf_img(pose: Sequence):
-        pos = pose[:2]
-        rot = pose[2]
-        tf_img_obj = st.AffineTransform(translation=pos, rotation=rot)
-        return tf_img_obj
-
-    @classmethod
-    def get_tf_img_obj(cls, obj: pymunk.Body):
-        pose = tuple(obj.position) + (obj.angle,)
-        return cls.get_tf_img(pose)
-
-    def get_keypoints_global(
-        self, pose_map: Dict[set, Union[Sequence, pymunk.Body]], is_obj=False
-    ):
-        kp_map = dict()
-        for key, value in pose_map.items():
-            if is_obj:
-                tf_img_obj = self.get_tf_img_obj(value)
-            else:
-                tf_img_obj = self.get_tf_img(value)
-            kp_local = self.local_keypoint_map[key]
-            kp_global = tf_img_obj(kp_local)
-            kp_map[key] = kp_global
-        return kp_map
-
-    def draw_keypoints(self, img, kps_map, radius=1):
-        scale = np.array(img.shape[:2]) / np.array([512, 512])
-        for key, value in kps_map.items():
-            color = self.color_map[key].tolist()
-            coords = (value * scale).astype(np.int32)
-            for coord in coords:
-                cv2.circle(img, coord, radius=radius, color=color, thickness=-1)
-        return img
-
-    def draw_keypoints_pose(self, img, pose_map, is_obj=False, **kwargs):
-        kp_map = self.get_keypoints_global(pose_map, is_obj=is_obj)
-        return self.draw_keypoints(img, kps_map=kp_map, **kwargs)
 
 
 class DrawOptions(pymunk.SpaceDebugDrawOptions):
@@ -232,9 +128,7 @@ class DrawOptions(pymunk.SpaceDebugDrawOptions):
         p = to_pygame(pos, self.surface)
 
         pygame.draw.circle(self.surface, fill_color.as_int(), p, round(radius), 0)
-        pygame.draw.circle(
-            self.surface, light_color(fill_color).as_int(), p, round(radius - 4), 0
-        )
+        pygame.draw.circle(self.surface, light_color(fill_color).as_int(), p, round(radius - 4), 0)
 
         circle_edge = pos + Vec2d(radius, 0).rotated(angle)
         p2 = to_pygame(circle_edge, self.surface)
@@ -249,8 +143,8 @@ class DrawOptions(pymunk.SpaceDebugDrawOptions):
 
     def draw_fat_segment(
         self,
-        a: Tuple[float, float],
-        b: Tuple[float, float],
+        a: tuple[float, float],
+        b: tuple[float, float],
         radius: float,
         outline_color: SpaceDebugColor,
         fill_color: SpaceDebugColor,
@@ -289,7 +183,7 @@ class DrawOptions(pymunk.SpaceDebugDrawOptions):
 
     def draw_polygon(
         self,
-        verts: Sequence[Tuple[float, float]],
+        verts: Sequence[tuple[float, float]],
         radius: float,
         outline_color: SpaceDebugColor,
         fill_color: SpaceDebugColor,
@@ -306,20 +200,18 @@ class DrawOptions(pymunk.SpaceDebugDrawOptions):
                 b = verts[(i + 1) % len(verts)]
                 self.draw_fat_segment(a, b, radius, fill_color, fill_color)
 
-    def draw_dot(
-        self, size: float, pos: Tuple[float, float], color: SpaceDebugColor
-    ) -> None:
+    def draw_dot(self, size: float, pos: tuple[float, float], color: SpaceDebugColor) -> None:
         p = to_pygame(pos, self.surface)
         pygame.draw.circle(self.surface, color.as_int(), p, round(size), 0)
 
 
-def get_mouse_pos(surface: pygame.Surface) -> Tuple[int, int]:
+def get_mouse_pos(surface: pygame.Surface) -> tuple[int, int]:
     """Get position of the mouse pointer in pymunk coordinates."""
     p = pygame.mouse.get_pos()
     return from_pygame(p, surface)
 
 
-def to_pygame(p: Tuple[float, float], surface: pygame.Surface) -> Tuple[int, int]:
+def to_pygame(p: tuple[float, float], surface: pygame.Surface) -> tuple[int, int]:
     """Convenience method to convert pymunk coordinates to pygame surface
     local coordinates.
 
@@ -332,7 +224,7 @@ def to_pygame(p: Tuple[float, float], surface: pygame.Surface) -> Tuple[int, int
         return round(p[0]), round(p[1])
 
 
-def from_pygame(p: Tuple[float, float], surface: pygame.Surface) -> Tuple[int, int]:
+def from_pygame(p: tuple[float, float], surface: pygame.Surface) -> tuple[int, int]:
     """Convenience method to convert pygame surface local coordinates to
     pymunk coordinates
     """
@@ -340,9 +232,7 @@ def from_pygame(p: Tuple[float, float], surface: pygame.Surface) -> Tuple[int, i
 
 
 def light_color(color: SpaceDebugColor):
-    color = np.minimum(
-        1.2 * np.float32([color.r, color.g, color.b, color.a]), np.float32([255])
-    )
+    color = np.minimum(1.2 * np.float32([color.r, color.g, color.b, color.a]), np.float32([255]))
     color = SpaceDebugColor(r=color[0], g=color[1], b=color[2], a=color[3])
     return color
 
@@ -491,9 +381,7 @@ class PushTEnv(gym.Env):
 
         def act(obs):
             act = None
-            mouse_position = pymunk.pygame_util.from_pygame(
-                Vec2d(*pygame.mouse.get_pos()), self.screen
-            )
+            mouse_position = pymunk.pygame_util.from_pygame(Vec2d(*pygame.mouse.get_pos()), self.screen)
             if self.teleop or (mouse_position - self.agent.position).length < 30:
                 self.teleop = True
                 act = mouse_position
@@ -502,11 +390,7 @@ class PushTEnv(gym.Env):
         return TeleopAgent(act)
 
     def _get_obs(self):
-        obs = np.array(
-            tuple(self.agent.position)
-            + tuple(self.block.position)
-            + (self.block.angle % (2 * np.pi),)
-        )
+        obs = np.array(tuple(self.agent.position) + tuple(self.block.position) + (self.block.angle % (2 * np.pi),))
         return obs
 
     def _get_goal_pose_body(self, pose):
@@ -549,9 +433,7 @@ class PushTEnv(gym.Env):
         goal_body = self._get_goal_pose_body(self.goal_pose)
         for shape in self.block.shapes:
             goal_points = [
-                pymunk.pygame_util.to_pygame(
-                    goal_body.local_to_world(v), draw_options.surface
-                )
+                pymunk.pygame_util.to_pygame(goal_body.local_to_world(v), draw_options.surface)
                 for v in shape.get_vertices()
             ]
             goal_points += [goal_points[0]]
@@ -621,26 +503,18 @@ class PushTEnv(gym.Env):
 
         # Run physics to take effect
         self.space.step(1.0 / self.sim_hz)
-    
+
     def set_init_state(self, state):
         self._set_state(state)
 
     def _set_state_local(self, state_local):
         agent_pos_local = state_local[:2]
         block_pose_local = state_local[2:]
-        tf_img_obj = st.AffineTransform(
-            translation=self.goal_pose[:2], rotation=self.goal_pose[2]
-        )
-        tf_obj_new = st.AffineTransform(
-            translation=block_pose_local[:2], rotation=block_pose_local[2]
-        )
+        tf_img_obj = st.AffineTransform(translation=self.goal_pose[:2], rotation=self.goal_pose[2])
+        tf_obj_new = st.AffineTransform(translation=block_pose_local[:2], rotation=block_pose_local[2])
         tf_img_new = st.AffineTransform(matrix=tf_img_obj.params @ tf_obj_new.params)
         agent_pos_new = tf_img_new(agent_pos_local)
-        new_state = np.array(
-            list(agent_pos_new[0])
-            + list(tf_img_new.translation)
-            + [tf_img_new.rotation]
-        )
+        new_state = np.array(list(agent_pos_new[0]) + list(tf_img_new.translation) + [tf_img_new.rotation])
         self._set_state(new_state)
         return new_state
 
@@ -679,9 +553,7 @@ class PushTEnv(gym.Env):
 
     def _add_segment(self, a, b, radius):
         shape = pymunk.Segment(self.space.static_body, a, b, radius)
-        shape.color = pygame.Color(
-            "LightGray"
-        )  # https://htmlcolorcodes.com/color-names
+        shape.color = pygame.Color("LightGray")  # https://htmlcolorcodes.com/color-names
         return shape
 
     def add_circle(self, position, radius):
@@ -734,9 +606,7 @@ class PushTEnv(gym.Env):
         shape2.color = pygame.Color(color)
         shape1.filter = pymunk.ShapeFilter(mask=mask)
         shape2.filter = pymunk.ShapeFilter(mask=mask)
-        body.center_of_gravity = (
-            shape1.center_of_gravity + shape2.center_of_gravity
-        ) / 2
+        body.center_of_gravity = (shape1.center_of_gravity + shape2.center_of_gravity) / 2
         body.position = position
         body.angle = angle
         body.friction = 1
@@ -747,8 +617,8 @@ class PushTEnv(gym.Env):
 class PymunkKeypointManager:
     def __init__(
         self,
-        local_keypoint_map: Dict[str, np.ndarray],
-        color_map: Optional[Dict[str, np.ndarray]] = None,
+        local_keypoint_map: dict[str, np.ndarray],
+        color_map: dict[str, np.ndarray] | None = None,
     ):
         """
         local_keypoint_map:
@@ -794,9 +664,7 @@ class PymunkKeypointManager:
 
             tf_img_obj = cls.get_tf_img_obj(obj)
             xy_img = np.moveaxis(np.array(np.indices((512, 512))), 0, -1)[:, :, ::-1]
-            local_coord_img = tf_img_obj.inverse(xy_img.reshape(-1, 2)).reshape(
-                xy_img.shape
-            )
+            local_coord_img = tf_img_obj.inverse(xy_img.reshape(-1, 2)).reshape(xy_img.shape)
             obj_local_coords = local_coord_img[obj_mask]
 
             # furthest point sampling
@@ -821,9 +689,7 @@ class PymunkKeypointManager:
         pose = tuple(obj.position) + (obj.angle,)
         return cls.get_tf_img(pose)
 
-    def get_keypoints_global(
-        self, pose_map: Dict[set, Union[Sequence, pymunk.Body]], is_obj=False
-    ):
+    def get_keypoints_global(self, pose_map: dict[set, Sequence | pymunk.Body], is_obj=False):
         kp_map = dict()
         for key, value in pose_map.items():
             if is_obj:
@@ -861,8 +727,8 @@ class PushTKeypointsEnv(PushTEnv):
         draw_keypoints=False,
         reset_to_state=None,
         render_action=False,
-        local_keypoint_map: Dict[str, np.ndarray] = None,
-        color_map: Optional[Dict[str, np.ndarray]] = None,
+        local_keypoint_map: dict[str, np.ndarray] = None,
+        color_map: dict[str, np.ndarray] | None = None,
     ):
         super().__init__(
             legacy=legacy,
@@ -901,16 +767,12 @@ class PushTKeypointsEnv(PushTEnv):
         high[Do:] = 1.0
 
         # (block_kps+agent_kps, xy+confidence)
-        self.observation_space = spaces.Box(
-            low=low, high=high, shape=low.shape, dtype=np.float64
-        )
+        self.observation_space = spaces.Box(low=low, high=high, shape=low.shape, dtype=np.float64)
 
         self.keypoint_visible_rate = keypoint_visible_rate
         self.agent_keypoints = agent_keypoints
         self.draw_keypoints = draw_keypoints
-        self.kp_manager = PymunkKeypointManager(
-            local_keypoint_map=local_keypoint_map, color_map=color_map
-        )
+        self.kp_manager = PymunkKeypointManager(local_keypoint_map=local_keypoint_map, color_map=color_map)
         self.draw_kp_map = None
 
     @classmethod
@@ -959,9 +821,7 @@ class PushTKeypointsEnv(PushTEnv):
     def _render_frame(self, mode):
         img = super()._render_frame(mode)
         if self.draw_keypoints:
-            self.kp_manager.draw_keypoints(
-                img, self.draw_kp_map, radius=int(img.shape[0] / 96)
-            )
+            self.kp_manager.draw_keypoints(img, self.draw_kp_map, radius=int(img.shape[0] / 96))
         return img
 
 
@@ -1004,21 +864,9 @@ class Normalizer:
         for end in meta["episode_ends"]:
             if (300 - (end - start)) <= 0:
                 print("too small capacity")
-            observations.append(
-                np.concatenate(
-                    (keypoint_obs[start:end], np.zeros((300 - (end - start), 20)))
-                )
-            )
-            actions.append(
-                np.concatenate(
-                    (data["action"][start:end], np.zeros((300 - (end - start), 2)))
-                )
-            )
-            masks.append(
-                np.concatenate(
-                    (np.ones((end - start)), np.zeros((300 - (end - start))))
-                )
-            )
+            observations.append(np.concatenate((keypoint_obs[start:end], np.zeros((300 - (end - start), 20)))))
+            actions.append(np.concatenate((data["action"][start:end], np.zeros((300 - (end - start), 2)))))
+            masks.append(np.concatenate((np.ones((end - start)), np.zeros((300 - (end - start))))))
 
             start = end
         observations = np.array(observations)

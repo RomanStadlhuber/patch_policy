@@ -1,7 +1,7 @@
-'''
+"""
 Adapted from OGBench
 https://github.com/seohongpark/ogbench/blob/master/ogbench/manipspace/lie/so3.py
-'''
+"""
 
 from __future__ import annotations
 
@@ -40,11 +40,11 @@ class SO3:
 
     def __post_init__(self) -> None:
         if self.wxyz.shape != (self.parameters_dim,):
-            raise ValueError(f'Expeced wxyz to be a length 4 vector but got {self.wxyz.shape[0]}.')
+            raise ValueError(f"Expeced wxyz to be a length 4 vector but got {self.wxyz.shape[0]}.")
 
     def __repr__(self) -> str:
         wxyz = np.round(self.wxyz, 5)
-        return f'{self.__class__.__name__}(wxyz={wxyz})'
+        return f"{self.__class__.__name__}(wxyz={wxyz})"
 
     def copy(self) -> SO3:
         return SO3(wxyz=self.wxyz.copy())
@@ -192,4 +192,4 @@ class SO3:
         elif isinstance(other, SO3):
             return self.multiply(other=other)
         else:
-            raise ValueError(f'Unsupported argument type for @ operator: {type(other)}')
+            raise ValueError(f"Unsupported argument type for @ operator: {type(other)}")

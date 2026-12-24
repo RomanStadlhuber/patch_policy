@@ -5,12 +5,8 @@ These are hints, not validators. They exist so a reader can tell what a
 dataset classes and the slicer.
 """
 
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence
-
-try:  # TypedDict moved into typing in 3.8, but keep the fallback explicit
-    from typing import TypedDict
-except ImportError:  # pragma: no cover
-    from typing_extensions import TypedDict
+from typing import NamedTuple, TypedDict
+from collections.abc import Mapping, Sequence
 
 import torch
 
@@ -18,9 +14,11 @@ import torch
 class Sample(TypedDict, total=False):
     """One slice of a trajectory, keyed by stream name.
 
-    `obs` and `action` are always present. `goal` is present for the
-    goal-conditioned environments and carries a placeholder elsewhere.
-    `state` is proprioception, added by datasets that record it.
+    A dataset reader returns `obs`, `action` and `goal`. `goal` carries a
+    placeholder where the environment has no goal. `state` is proprioception,
+    added by datasets that record it. A call with `skip` leaves out the
+    streams it names. A cache-backed dataset returns the cached image streams
+    from the cache and the other streams from the reader.
     """
 
     obs: torch.Tensor
@@ -42,10 +40,10 @@ class StreamSpec(NamedTuple):
     """How one stream of an embedding cache is stored and addressed."""
 
     name: str
-    role: str  # observation | label | goal | proprio
+    role: str  # observation | goal (image streams; others are not cached)
     dtype: str  # numpy dtype name, e.g. "float16"
     shape: Sequence[int]  # per element, without the leading axis
-    storage: str  # disk | ram
+    storage: str  # disk (only these are loaded; "ram" in old manifests is ignored)
     indexing: str  # frame | episode
     file: str
 
@@ -58,7 +56,7 @@ class StreamEntry(TypedDict):
     storage: str
     indexing: str
     dtype: str
-    shape: List[int]
+    shape: list[int]
 
 
 class EncoderRef(TypedDict):
@@ -77,4 +75,4 @@ class Manifest(TypedDict):
     dataset: str
     num_episodes: int
     num_frames: int
-    streams: Dict[str, StreamEntry]
+    streams: dict[str, StreamEntry]

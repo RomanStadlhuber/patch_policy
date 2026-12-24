@@ -55,9 +55,7 @@ class KitchenScene1(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -135,9 +133,7 @@ class KitchenScene2(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -208,9 +204,7 @@ class KitchenScene3(InitialSceneTemplates):
             )
         )
 
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -275,9 +269,7 @@ class KitchenScene4(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -348,9 +340,7 @@ class KitchenScene5(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -422,9 +412,7 @@ class KitchenScene6(InitialSceneTemplates):
             )
         )
 
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -486,9 +474,7 @@ class KitchenScene7(InitialSceneTemplates):
             )
         )
 
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -546,9 +532,7 @@ class KitchenScene8(InitialSceneTemplates):
             )
         )
 
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -619,9 +603,7 @@ class KitchenScene9(InitialSceneTemplates):
             )
         )
 
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -703,9 +685,7 @@ class KitchenScene10(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -791,9 +771,7 @@ class LivingRoomScene1(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -901,9 +879,7 @@ class LivingRoomScene2(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -994,9 +970,7 @@ class LivingRoomScene3(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1075,9 +1049,7 @@ class LivingRoomScene4(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1170,9 +1142,7 @@ class LivingRoomScene5(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1260,9 +1230,7 @@ class LivingRoomScene6(InitialSceneTemplates):
                 region_half_len=0.025,
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1335,9 +1303,7 @@ class StudyScene1(InitialSceneTemplates):
                 yaw_rotation=(np.pi, np.pi),
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1395,9 +1361,7 @@ class StudyScene2(InitialSceneTemplates):
                 yaw_rotation=(np.pi, np.pi),
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1488,9 +1452,7 @@ class StudyScene3(InitialSceneTemplates):
                 yaw_rotation=(np.pi, np.pi),
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):
@@ -1556,9 +1518,7 @@ class StudyScene4(InitialSceneTemplates):
                 yaw_rotation=(0, 0),
             )
         )
-        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(
-            self.regions
-        )
+        self.xy_region_kwargs_list = get_xy_region_kwargs_list_from_regions_info(self.regions)
 
     @property
     def init_states(self):

@@ -2,9 +2,8 @@ import torch
 import einops
 import pickle
 from pathlib import Path
-from typing import Optional
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Sequence
+from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
@@ -16,7 +15,7 @@ class CubeDataset(TrajectoryDataset):
     def __init__(
         self,
         data_directory,
-        subset_fraction: Optional[float] = None,
+        subset_fraction: float | None = None,
         prefetch: bool = True,
         *args,
         **kwargs,
@@ -62,21 +61,25 @@ class CubeDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
+        skip: Collection[str] = (),
     ) -> Sample:
-        if self.prefetch:
-            obs = self.obses[idx][frames]
-        else:
-            vid_dir = self.data_directory / "obses"
-            obs = torch.load(
-                str(vid_dir / f"episode_{idx:05d}.pth"), weights_only=False
-            )
-            obs = obs[frames]
-        obs = einops.rearrange(obs, "T H W C -> T 1 C H W") / 255.0  # T V C H W, 1 view
-        obs = torch.from_numpy(obs).float()
-        act = self.actions[idx, frames_for("action", frames, stream_frames)]
-        dummy_goal = torch.ones([obs.shape[0], 1, 1, 1]) # dummy goal, T V P E
-        return {"obs": obs, "action": act, "goal": dummy_goal}
+        sample: Sample = {}
+        if "obs" not in skip:
+            if self.prefetch:
+                obs = self.obses[idx][frames]
+            else:
+                vid_dir = self.data_directory / "obses"
+                obs = torch.load(str(vid_dir / f"episode_{idx:05d}.pth"), weights_only=False)
+                obs = obs[frames]
+            obs = einops.rearrange(obs, "T H W C -> T 1 C H W") / 255.0  # T V C H W, 1 view
+            sample["obs"] = torch.from_numpy(obs).float()
+        if "action" not in skip:
+            sample["action"] = self.actions[idx, frames_for("action", frames, stream_frames)]
+        if "goal" not in skip:
+            # dummy goal, T V P E
+            sample["goal"] = torch.ones([len(frames), 1, 1, 1])
+        return sample
 
     def __getitem__(self, idx: int) -> Sample:
         return self.get_frames(idx, range(self.get_seq_length(idx)))

@@ -15,9 +15,7 @@ class MountedPanda(ManipulatorModel):
         super().__init__(xml_path_completion("robots/panda/robot.xml"), idn=idn)
 
         # Set joint damping
-        self.set_joint_attribute(
-            attrib="damping", values=np.array((0.1, 0.1, 0.1, 0.1, 0.1, 0.01, 0.01))
-        )
+        self.set_joint_attribute(attrib="damping", values=np.array((0.1, 0.1, 0.1, 0.1, 0.1, 0.01, 0.01)))
 
     @property
     def default_mount(self):
@@ -33,9 +31,7 @@ class MountedPanda(ManipulatorModel):
 
     @property
     def init_qpos(self):
-        return np.array(
-            [0, -1.61037389e-01, 0.00, -2.44459747e00, 0.00, 2.22675220e00, np.pi / 4]
-        )
+        return np.array([0, -1.61037389e-01, 0.00, -2.44459747e00, 0.00, 2.22675220e00, np.pi / 4])
 
     @property
     def base_xpos_offset(self):

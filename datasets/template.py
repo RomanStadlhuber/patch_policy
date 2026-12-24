@@ -6,12 +6,11 @@ this interface alone.
 """
 
 from pathlib import Path
-from typing import Optional, Sequence
+from collections.abc import Collection, Sequence
 
-import torch
 from torch.utils.data import TensorDataset
 
-from datasets.core import TrajectoryDataset, frames_for
+from datasets.core import TrajectoryDataset, frames_for  # noqa: F401 (get_frames needs it)
 from datasets.types import Sample, StreamFrames
 
 
@@ -27,15 +26,23 @@ class YourTrajectoryDataset(TensorDataset, TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
+        skip: Collection[str] = (),
     ) -> Sample:
         """Return the requested timesteps of episode `idx`.
 
         Every tensor in the returned Sample has time on axis 0, in the order
         `frames` asks for. A stream named in `stream_frames` reads its own list
         instead: look it up with `frames_for(name, frames, stream_frames)`.
+        Leave out the streams named in `skip` and do not load them: the caller
+        already has them. Skip the image read when `"obs"` is in `skip`, and
+        take lengths from `len(frames)`, not from `obs`.
         Do work proportional to the frames requested, not to the episode: this
         is called once per training sample.
+
+        If the goal is constant within an episode, set the class attribute
+        `goal_per_episode = True`. The embedding cache then stores one goal
+        row per episode.
 
         `obs` is T V C H W, scaled to 0..1. `action` is T A. `goal` is
         whatever the policy conditions on, or a placeholder. `state` holds

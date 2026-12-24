@@ -330,9 +330,7 @@ def get_object_dict(objects_num_info):
     for category_name, num_objects in objects_num_info.items():
         object_dict[category_name] = []
         for object_id in range(1, num_objects + 1):
-            object_dict[category_name].append(
-                object_naming_mapping(category_name, object_id)
-            )
+            object_dict[category_name].append(object_naming_mapping(category_name, object_id))
     return object_dict
 
 

@@ -51,12 +51,8 @@ class ResidualVQ(nn.Module):
         codebook_input_dim = codebook_dim * heads
 
         requires_projection = codebook_input_dim != dim
-        self.project_in = (
-            nn.Linear(dim, codebook_input_dim) if requires_projection else nn.Identity()
-        )
-        self.project_out = (
-            nn.Linear(codebook_input_dim, dim) if requires_projection else nn.Identity()
-        )
+        self.project_in = nn.Linear(dim, codebook_input_dim) if requires_projection else nn.Identity()
+        self.project_out = nn.Linear(codebook_input_dim, dim) if requires_projection else nn.Identity()
 
         self.num_quantizers = num_quantizers
 
@@ -78,7 +74,9 @@ class ResidualVQ(nn.Module):
         assert quantize_dropout_cutoff_index >= 0
 
         self.quantize_dropout_cutoff_index = quantize_dropout_cutoff_index
-        self.quantize_dropout_multiple_of = quantize_dropout_multiple_of  # encodec paper proposes structured dropout, believe this was set to 4
+        self.quantize_dropout_multiple_of = (
+            quantize_dropout_multiple_of  # encodec paper proposes structured dropout, believe this was set to 4
+        )
 
         if not shared_codebook:
             return
@@ -120,9 +118,7 @@ class ResidualVQ(nn.Module):
         # take care of quantizer dropout
 
         mask = gather_indices == -1.0
-        gather_indices = gather_indices.masked_fill(
-            mask, 0
-        )  # have it fetch a dummy code to be masked out later
+        gather_indices = gather_indices.masked_fill(mask, 0)  # have it fetch a dummy code to be masked out later
 
         all_codes = codebooks.gather(2, gather_indices)  # gather all codes
 
@@ -142,14 +138,10 @@ class ResidualVQ(nn.Module):
         bs = encoding_logits.shape[0]
         quantized = torch.zeros((bs, self.codebooks.shape[-1])).to(self.device)
         for q in range(encoding_logits.shape[1]):
-            quantized += torch.matmul(encoding_logits[:, q], self.codebooks[q]).to(
-                self.device
-            )
+            quantized += torch.matmul(encoding_logits[:, q], self.codebooks[q]).to(self.device)
         return quantized
 
-    def forward(
-        self, x, indices=None, return_all_codes=False, sample_codebook_temp=None
-    ):
+    def forward(self, x, indices=None, return_all_codes=False, sample_codebook_temp=None):
         num_quant, quant_dropout_multiple_of, return_loss, device = (
             self.num_quantizers,
             self.quantize_dropout_multiple_of,
@@ -173,43 +165,27 @@ class ResidualVQ(nn.Module):
             ), "some of the residual vq indices were dropped out. please use indices derived when the module is in eval mode to derive cross entropy loss"
             ce_losses = []
 
-        should_quantize_dropout = (
-            self.training and self.quantize_dropout and not return_loss
-        )
+        should_quantize_dropout = self.training and self.quantize_dropout and not return_loss
 
         # sample a layer index at which to dropout further residual quantization
         # also prepare null indices and loss
 
         if should_quantize_dropout:
-            rand_quantize_dropout_index = randrange(
-                self.quantize_dropout_cutoff_index, num_quant
-            )
+            rand_quantize_dropout_index = randrange(self.quantize_dropout_cutoff_index, num_quant)
 
             if quant_dropout_multiple_of != 1:
                 rand_quantize_dropout_index = (
-                    round_up_multiple(
-                        rand_quantize_dropout_index + 1, quant_dropout_multiple_of
-                    )
-                    - 1
+                    round_up_multiple(rand_quantize_dropout_index + 1, quant_dropout_multiple_of) - 1
                 )
 
-            null_indices_shape = (
-                (x.shape[0], *x.shape[-2:])
-                if self.accept_image_fmap
-                else tuple(x.shape[:2])
-            )
-            null_indices = torch.full(
-                null_indices_shape, -1.0, device=device, dtype=torch.long
-            )
+            null_indices_shape = (x.shape[0], *x.shape[-2:]) if self.accept_image_fmap else tuple(x.shape[:2])
+            null_indices = torch.full(null_indices_shape, -1.0, device=device, dtype=torch.long)
             null_loss = torch.full((1,), 0.0, device=device, dtype=x.dtype)
 
         # go through the layers
 
         for quantizer_index, layer in enumerate(self.layers):
-            if (
-                should_quantize_dropout
-                and quantizer_index > rand_quantize_dropout_index
-            ):
+            if should_quantize_dropout and quantizer_index > rand_quantize_dropout_index:
                 all_indices.append(null_indices)
                 all_losses.append(null_loss)
                 continue
@@ -248,9 +224,7 @@ class ResidualVQ(nn.Module):
 
         # stack all losses and indices
 
-        all_losses, all_indices = map(
-            partial(torch.stack, dim=-1), (all_losses, all_indices)
-        )
+        all_losses, all_indices = map(partial(torch.stack, dim=-1), (all_losses, all_indices))
 
         ret = (quantized_out, all_indices, all_losses)
 
@@ -280,26 +254,17 @@ class GroupedResidualVQ(nn.Module):
         self.rvqs = nn.ModuleList([])
 
         for _ in range(groups):
-            self.rvqs.append(
-                ResidualVQ(
-                    dim=dim_per_group, accept_image_fmap=accept_image_fmap, **kwargs
-                )
-            )
+            self.rvqs.append(ResidualVQ(dim=dim_per_group, accept_image_fmap=accept_image_fmap, **kwargs))
 
     @property
     def codebooks(self):
         return torch.stack(tuple(rvq.codebooks for rvq in self.rvqs))
 
     def get_codes_from_indices(self, indices):
-        codes = tuple(
-            rvq.get_codes_from_indices(chunk_indices)
-            for rvq, chunk_indices in zip(self.rvqs, indices)
-        )
+        codes = tuple(rvq.get_codes_from_indices(chunk_indices) for rvq, chunk_indices in zip(self.rvqs, indices))
         return torch.stack(codes)
 
-    def forward(
-        self, x, indices=None, return_all_codes=False, sample_codebook_temp=None
-    ):
+    def forward(self, x, indices=None, return_all_codes=False, sample_codebook_temp=None):
         shape = x.shape
         split_dim = 1 if self.accept_image_fmap else -1
         assert shape[split_dim] == self.dim
@@ -312,9 +277,7 @@ class GroupedResidualVQ(nn.Module):
         return_ce_loss = len(indices) > 0
         assert len(indices) == 0 or len(indices) == self.groups
 
-        forward_kwargs = dict(
-            return_all_codes=return_all_codes, sample_codebook_temp=sample_codebook_temp
-        )
+        forward_kwargs = dict(return_all_codes=return_all_codes, sample_codebook_temp=sample_codebook_temp)
 
         # invoke residual vq on each group
 

@@ -19,17 +19,13 @@ from ..base_object import (
 class ArticulatedObject(MujocoXMLObject):
     def __init__(self, name, obj_name, joints=[dict(type="free", damping="0.0005")]):
         super().__init__(
-            os.path.join(
-                str(absolute_path), f"assets/articulated_objects/{obj_name}.xml"
-            ),
+            os.path.join(str(absolute_path), f"assets/articulated_objects/{obj_name}.xml"),
             name=name,
             joints=joints,
             obj_type="all",
             duplicate_collision_geoms=False,
         )
-        self.category_name = "_".join(
-            re.sub(r"([A-Z])", r" \1", self.__class__.__name__).split()
-        ).lower()
+        self.category_name = "_".join(re.sub(r"([A-Z])", r" \1", self.__class__.__name__).split()).lower()
         self.rotation = (np.pi / 4, np.pi / 2)
         self.rotation_axis = "x"
 

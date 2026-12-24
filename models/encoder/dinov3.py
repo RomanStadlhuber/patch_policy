@@ -1,8 +1,8 @@
 import torch
-import einops
 import torch.nn as nn
 from transformers import AutoModel
 from torchvision import transforms
+
 
 class DinoV3Encoder(nn.Module):
     def __init__(self, name, feature_key, plus=False, output_dim=None, postprocess=None, n_patches=196):
@@ -18,10 +18,10 @@ class DinoV3Encoder(nn.Module):
             # device_map="auto",
             # use_auth_token=True,
             trust_remote_code=True,
-            )
+        )
         self.feature_key = feature_key
         self.emb_dim = self.base_model.config.hidden_size
-        self.output_dim = self.emb_dim # for compatibility
+        self.output_dim = self.emb_dim  # for compatibility
         if feature_key == "x_norm_patchtokens":
             self.latent_ndim = 2
         elif feature_key == "x_norm_clstoken":
@@ -33,7 +33,7 @@ class DinoV3Encoder(nn.Module):
 
         self.postprocess = postprocess
         if postprocess is not None:
-            if postprocess == 'avg_pool':
+            if postprocess == "avg_pool":
                 self.latent_ndim = 1
 
         self.normalization = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
@@ -64,9 +64,9 @@ class DinoV3Encoder(nn.Module):
 
         emb = emb.reshape(*prefix_shape, *emb.shape[1:])
 
-        if self.postprocess == 'avg_pool':
-            emb = torch.mean(emb, dim=-2) # (...prefix, e)
+        if self.postprocess == "avg_pool":
+            emb = torch.mean(emb, dim=-2)  # (...prefix, e)
 
         if self.latent_ndim == 1:
-            emb = emb.unsqueeze(len(prefix_shape)) # dummy patch dim, b v 1 e
+            emb = emb.unsqueeze(len(prefix_shape))  # dummy patch dim, b v 1 e
         return emb

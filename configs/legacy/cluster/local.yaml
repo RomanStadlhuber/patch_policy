@@ -1,0 +1,6 @@
+# @package _global_
+# Local execution uses Hydra's default basic launcher.
+
+# RAM limit in GB for the whole run, with its simulators, and without swap. A run
+# that needs more is stopped ("Killed", exit code 137). null turns the limit off.
+max_ram_gb: 20

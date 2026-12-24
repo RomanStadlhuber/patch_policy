@@ -4,18 +4,24 @@ A cache directory holds one file per stream plus a manifest describing them:
 
     manifest.json   stream table (name, role, dtype, shape, storage, indexing)
     index.pt        offsets and seq_lengths, shared by every frame-indexed stream
-    obs.dat         big, read by byte offset
-    action.pt       small, loaded whole
+    obs.dat         image embeddings, read by byte offset
+    goal.dat        image-goal embeddings, only when the goal is an image
 
-Streams share one row numbering, so `offsets[e] + f` addresses episode `e`'s
-frame `f` in every frame-indexed stream. Adding proprioception adds a file and
-a manifest entry; nothing about the existing files changes.
+Only streams with `storage == "disk"` are loaded. Other manifest entries, from
+older caches, are ignored. Streams that are not images are not cached: the
+dataset reader serves them.
+
+Frame-indexed streams share one row numbering, so `offsets[e] + f` addresses
+episode `e`'s frame `f` in each of them. An episode-indexed stream has one row
+per episode. Adding a stream adds a file and a manifest entry; nothing about the
+existing files changes.
 """
 
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 import numpy as np
 import torch
@@ -48,32 +54,24 @@ class StreamStore:
             self.manifest: Manifest = json.load(fh)
         if self.manifest["version"] != MANIFEST_VERSION:
             raise ValueError(
-                f"{self.root/MANIFEST_NAME}: version {self.manifest['version']}, "
-                f"expected {MANIFEST_VERSION}"
+                f"{self.root/MANIFEST_NAME}: version {self.manifest['version']}, " f"expected {MANIFEST_VERSION}"
             )
-        self.specs: Dict[str, StreamSpec] = {
-            name: _spec(name, entry)
-            for name, entry in self.manifest["streams"].items()
+        self.specs: dict[str, StreamSpec] = {
+            name: _spec(name, entry) for name, entry in self.manifest["streams"].items()
         }
 
         index = torch.load(self.root / INDEX_NAME, weights_only=False)
-        self.offsets: List[int] = index["offsets"]
-        self.seq_lengths: List[int] = index["seq_lengths"]
+        self.offsets: list[int] = index["offsets"]
+        self.seq_lengths: list[int] = index["seq_lengths"]
 
-        # small streams are resident; big ones are read per sample
-        self._resident: Dict[str, torch.Tensor] = {
-            name: torch.load(self.root / spec.file, weights_only=False)
-            for name, spec in self.specs.items()
-            if spec.storage == "ram"
-        }
-        self._strides: Dict[str, int] = {
-            name: int(np.prod(spec.shape)) * np.dtype(spec.dtype).itemsize
-            for name, spec in self.specs.items()
-            if spec.storage == "disk"
+        # entries that are not on disk come from older caches and are ignored
+        self.specs = {name: spec for name, spec in self.specs.items() if spec.storage == "disk"}
+        self._strides: dict[str, int] = {
+            name: int(np.prod(spec.shape)) * np.dtype(spec.dtype).itemsize for name, spec in self.specs.items()
         }
         # descriptors are per process: dataloader workers are forked
-        self._fds: Dict[str, int] = {}
-        self._fd_pid: Optional[int] = None
+        self._fds: dict[str, int] = {}
+        self._fd_pid: int | None = None
 
     @staticmethod
     def exists(root: "os.PathLike") -> bool:
@@ -99,42 +97,56 @@ class StreamStore:
 
     def _read_disk(self, name: str, rows: np.ndarray) -> torch.Tensor:
         spec = self.specs[name]
-        dtype = np.dtype(spec.dtype)
-        stride = self._strides[name]
-        fd = self._descriptor(name)
+        out = np.empty((len(rows), *spec.shape), dtype=spec.dtype)
+        self._read_disk_into(name, rows, out)
+        return torch.from_numpy(out)
 
-        chunks: List[np.ndarray] = []
+    def _read_disk_into(self, name: str, rows: np.ndarray, out: np.ndarray) -> None:
+        """Read `rows` from the file directly into the memory of `out`."""
+        stride = self._strides[name]
+        target = memoryview(out.reshape(-1).view(np.uint8))
+        assert len(target) == len(rows) * stride, f"wrong buffer size for '{name}'"
         start = 0
         while start < len(rows):
             # consecutive rows are contiguous on disk, so one read serves them
             end = start + 1
             while end < len(rows) and rows[end] == rows[end - 1] + 1:
                 end += 1
-            raw = os.pread(fd, (end - start) * stride, int(rows[start]) * stride)
-            chunks.append(np.frombuffer(raw, dtype=dtype))
+            self._read_bytes(name, int(rows[start]) * stride, target[start * stride : end * stride])
             start = end
-        flat = chunks[0] if len(chunks) == 1 else np.concatenate(chunks)
-        # np.frombuffer is read-only; torch needs a buffer it can own
-        return torch.from_numpy(flat.reshape(len(rows), *spec.shape).copy())
+
+    def _read_bytes(self, name: str, offset: int, target: memoryview) -> None:
+        """Fill `target` from byte `offset` of the file."""
+        fd = self._descriptor(name)
+        done = 0
+        while done < len(target):
+            # one call can return fewer bytes than requested
+            count = os.preadv(fd, [target[done:]], offset + done)
+            if count == 0:
+                raise EOFError(
+                    f"{self.root / self.specs[name].file} ends at byte {offset + done}, "
+                    f"expected {len(target) - done} more bytes"
+                )
+            done += count
+
+    def _rows(self, name: str, episode: int, frames: np.ndarray) -> np.ndarray:
+        if self.specs[name].indexing == "episode":
+            # one row per episode, repeated to match the requested frames
+            return np.full(len(frames), episode, dtype=np.int64)
+        return np.asarray(frames, dtype=np.int64) + self.offsets[episode]
 
     def read(self, name: str, episode: int, frames: np.ndarray) -> torch.Tensor:
         """Read `frames` of `episode` from one stream, however it is stored."""
-        spec = self.specs[name]
-        if spec.indexing == "episode":
-            # one row per episode, repeated to match the requested frames
-            row = np.full(len(frames), episode, dtype=np.int64)
-        else:
-            row = frames + self.offsets[episode]
-        if spec.storage == "ram":
-            return self._resident[name][torch.as_tensor(row)]
-        return self._read_disk(name, row)
+        return self._read_disk(name, self._rows(name, episode, frames))
 
-    def all_rows(self, name: str) -> torch.Tensor:
-        """Every row of a resident stream, unpadded episodes concatenated."""
-        spec = self.specs[name]
-        if spec.storage != "ram":
-            raise ValueError(f"stream {name!r} is on disk; read it per sample")
-        return self._resident[name]
+    def read_into(self, name: str, episode: int, frames: np.ndarray, out: np.ndarray) -> None:
+        """Like `read`, but into the memory of `out` instead of a new tensor."""
+        self._read_disk_into(name, self._rows(name, episode, frames), out)
+
+    def read_all(self, name: str) -> torch.Tensor:
+        """Read all rows of one stream. Only for small, episode-indexed streams."""
+        assert self.specs[name].indexing == "episode"
+        return self._read_disk(name, np.arange(self.num_episodes))
 
 
 class StreamWriter:
@@ -150,12 +162,10 @@ class StreamWriter:
         self.root.mkdir(parents=True, exist_ok=True)
         self.encoder = encoder
         self.dataset_name = dataset_name
-        self.entries: Dict[str, StreamEntry] = {}
-        self._handles: Dict[str, Any] = {}
+        self.entries: dict[str, StreamEntry] = {}
+        self._handles: dict[str, Any] = {}
 
-    def disk_stream(
-        self, name: str, role: str, dtype: str, indexing: str = "frame"
-    ) -> None:
+    def disk_stream(self, name: str, role: str, dtype: str, indexing: str = "frame") -> None:
         """Open a stream written by appending arrays in row order."""
         file = f"{name}.dat"
         self._handles[name] = open(self.root / file, "wb")
@@ -173,25 +183,6 @@ class StreamWriter:
         if not entry["shape"]:
             entry["shape"] = list(rows.shape[1:])
         self._handles[name].write(rows.astype(entry["dtype"]).tobytes())
-
-    def ram_stream(
-        self,
-        name: str,
-        role: str,
-        rows: torch.Tensor,
-        indexing: str = "frame",
-    ) -> None:
-        """Store a stream small enough to load whole."""
-        file = f"{name}.pt"
-        torch.save(rows, self.root / file)
-        self.entries[name] = {
-            "role": role,
-            "file": file,
-            "storage": "ram",
-            "indexing": indexing,
-            "dtype": str(rows.dtype).replace("torch.", ""),
-            "shape": list(rows.shape[1:]),
-        }
 
     def finalize(self, seq_lengths: Sequence[int], offsets: Sequence[int]) -> None:
         for handle in self._handles.values():
@@ -211,44 +202,3 @@ class StreamWriter:
         }
         with open(self.root / MANIFEST_NAME, "w") as fh:
             json.dump(manifest, fh, indent=2)
-
-
-def migrate_legacy_cache(
-    root: "os.PathLike",
-    encoder: EncoderRef,
-    dataset_name: str,
-    obs_dtype: str = "float16",
-) -> None:
-    """Give a pre-manifest cache a manifest, without rewriting obs.dat.
-
-    The first caches stored obs.dat plus a meta.pt holding offsets, lengths and
-    a per-episode list of the remaining tensors. The frame layout is already
-    what the manifest describes, so only the sidecars are rebuilt.
-    """
-    root = Path(root)
-    meta = torch.load(root / "meta.pt", weights_only=False)
-    seq_lengths: List[int] = meta["seq_lengths"]
-    offsets: List[int] = meta["offsets"]
-    rest = meta["rest"]
-
-    writer = StreamWriter(root, encoder, dataset_name)
-    # obs.dat is already in place; describe it rather than copy it
-    writer.entries["obs"] = {
-        "role": "observation",
-        "file": "obs.dat",
-        "storage": "disk",
-        "indexing": "frame",
-        "dtype": obs_dtype,
-        "shape": list(meta["frame_shape"]),
-    }
-    # positional order was (action, goal), per "assuming goal comes last"
-    names = ("action", "goal")
-    roles = {"action": "label", "goal": "goal"}
-    per_episode: Dict[str, List[torch.Tensor]] = {}
-    for episode in rest:
-        items = episode.items() if isinstance(episode, dict) else zip(names, episode)
-        for name, value in items:
-            per_episode.setdefault(name, []).append(value)
-    for name, values in per_episode.items():
-        writer.ram_stream(name, roles.get(name, "label"), torch.cat(values, dim=0))
-    writer.finalize(seq_lengths, offsets)

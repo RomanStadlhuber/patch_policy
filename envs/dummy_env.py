@@ -2,8 +2,10 @@ import numpy as np
 import gym
 from utils import aggregate_dct
 
+
 class DummyEnv(gym.Env):
     """A minimal environment used for testing."""
+
     def __init__(
         self,
         action_dim=7,
@@ -20,9 +22,7 @@ class DummyEnv(gym.Env):
             self.observation_shape = (state_dim,)
         else:
             self.observation_shape = visual_obs_shape
-        self.action_space = gym.spaces.Box(
-            low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32
-        )
+        self.action_space = gym.spaces.Box(low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32)
         self.observation_space = gym.spaces.Dict(
             {
                 "visual": gym.spaces.Box(

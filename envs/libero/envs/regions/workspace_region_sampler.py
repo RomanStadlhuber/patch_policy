@@ -44,14 +44,10 @@ class TableRegionSampler(MultiRegionRandomSampler):
         if self.rotation is None:
             rot_angle = np.random.uniform(high=2 * np.pi, low=0)
         elif isinstance(self.rotation, tuple) or isinstance(self.rotation, list):
-            rot_angle = np.random.uniform(
-                high=max(self.rotation), low=min(self.rotation)
-            )
+            rot_angle = np.random.uniform(high=max(self.rotation), low=min(self.rotation))
         # multiple rotations
         elif isinstance(self.rotation, dict):
-            quat = np.array(
-                [0.0, 0.0, 0.0, 1.0]
-            )  # \theta=0, in robosuite, quat = (x, y, z), w
+            quat = np.array([0.0, 0.0, 0.0, 1.0])  # \theta=0, in robosuite, quat = (x, y, z), w
             for i in range(len(self.rotation.keys())):
                 rotation_axis = list(self.rotation.keys())[i]
                 rot_angle = np.random.uniform(
@@ -60,17 +56,11 @@ class TableRegionSampler(MultiRegionRandomSampler):
                 )
 
                 if rotation_axis == "x":
-                    current_quat = np.array(
-                        [np.sin(rot_angle / 2), 0, 0, np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([np.sin(rot_angle / 2), 0, 0, np.cos(rot_angle / 2)])
                 elif rotation_axis == "y":
-                    current_quat = np.array(
-                        [0, np.sin(rot_angle / 2), 0, np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([0, np.sin(rot_angle / 2), 0, np.cos(rot_angle / 2)])
                 elif rotation_axis == "z":
-                    current_quat = np.array(
-                        [0, 0, np.sin(rot_angle / 2), np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([0, 0, np.sin(rot_angle / 2), np.cos(rot_angle / 2)])
 
                 quat = quat_multiply(current_quat, quat)
 
@@ -88,9 +78,7 @@ class TableRegionSampler(MultiRegionRandomSampler):
         else:
             # Invalid axis specified, raise error
             raise ValueError(
-                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(
-                    self.rotation_axis
-                )
+                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(self.rotation_axis)
             )
 
 
@@ -134,14 +122,10 @@ class Libero100TableRegionSampler(MultiRegionRandomSampler):
         if self.rotation is None:
             rot_angle = np.random.uniform(high=2 * np.pi, low=0)
         elif isinstance(self.rotation, tuple) or isinstance(self.rotation, list):
-            rot_angle = np.random.uniform(
-                high=max(self.rotation), low=min(self.rotation)
-            )
+            rot_angle = np.random.uniform(high=max(self.rotation), low=min(self.rotation))
         # multiple rotations
         elif isinstance(self.rotation, dict):
-            quat = np.array(
-                [0.0, 0.0, 0.0, 1.0]
-            )  # \theta=0, in robosuite, quat = (x, y, z), w
+            quat = np.array([0.0, 0.0, 0.0, 1.0])  # \theta=0, in robosuite, quat = (x, y, z), w
             for i in range(len(self.rotation.keys())):
                 rotation_axis = list(self.rotation.keys())[i]
                 rot_angle = np.random.uniform(
@@ -150,17 +134,11 @@ class Libero100TableRegionSampler(MultiRegionRandomSampler):
                 )
 
                 if rotation_axis == "x":
-                    current_quat = np.array(
-                        [np.sin(rot_angle / 2), 0, 0, np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([np.sin(rot_angle / 2), 0, 0, np.cos(rot_angle / 2)])
                 elif rotation_axis == "y":
-                    current_quat = np.array(
-                        [0, np.sin(rot_angle / 2), 0, np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([0, np.sin(rot_angle / 2), 0, np.cos(rot_angle / 2)])
                 elif rotation_axis == "z":
-                    current_quat = np.array(
-                        [0, 0, np.sin(rot_angle / 2), np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([0, 0, np.sin(rot_angle / 2), np.cos(rot_angle / 2)])
 
                 quat = quat_multiply(current_quat, quat)
 
@@ -178,9 +156,7 @@ class Libero100TableRegionSampler(MultiRegionRandomSampler):
         else:
             # Invalid axis specified, raise error
             raise ValueError(
-                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(
-                    self.rotation_axis
-                )
+                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(self.rotation_axis)
             )
 
 
@@ -224,14 +200,10 @@ class ObjectBasedSampler(MultiRegionRandomSampler):
         if self.rotation is None:
             rot_angle = np.random.uniform(high=2 * np.pi, low=0)
         elif isinstance(self.rotation, tuple) or isinstance(self.rotation, list):
-            rot_angle = np.random.uniform(
-                high=max(self.rotation), low=min(self.rotation)
-            )
+            rot_angle = np.random.uniform(high=max(self.rotation), low=min(self.rotation))
         # multiple rotations
         elif isinstance(self.rotation, dict):
-            quat = np.array(
-                [0.0, 0.0, 0.0, 1.0]
-            )  # \theta=0, in robosuite, quat = (x, y, z), w
+            quat = np.array([0.0, 0.0, 0.0, 1.0])  # \theta=0, in robosuite, quat = (x, y, z), w
             for i in range(len(self.rotation.keys())):
                 rotation_axis = list(self.rotation.keys())[i]
                 rot_angle = np.random.uniform(
@@ -240,17 +212,11 @@ class ObjectBasedSampler(MultiRegionRandomSampler):
                 )
 
                 if rotation_axis == "x":
-                    current_quat = np.array(
-                        [np.sin(rot_angle / 2), 0, 0, np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([np.sin(rot_angle / 2), 0, 0, np.cos(rot_angle / 2)])
                 elif rotation_axis == "y":
-                    current_quat = np.array(
-                        [0, np.sin(rot_angle / 2), 0, np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([0, np.sin(rot_angle / 2), 0, np.cos(rot_angle / 2)])
                 elif rotation_axis == "z":
-                    current_quat = np.array(
-                        [0, 0, np.sin(rot_angle / 2), np.cos(rot_angle / 2)]
-                    )
+                    current_quat = np.array([0, 0, np.sin(rot_angle / 2), np.cos(rot_angle / 2)])
 
                 quat = quat_multiply(current_quat, quat)
 
@@ -268,7 +234,5 @@ class ObjectBasedSampler(MultiRegionRandomSampler):
         else:
             # Invalid axis specified, raise error
             raise ValueError(
-                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(
-                    self.rotation_axis
-                )
+                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(self.rotation_axis)
             )

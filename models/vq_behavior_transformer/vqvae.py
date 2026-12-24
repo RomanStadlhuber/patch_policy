@@ -83,12 +83,8 @@ class VqVae(nn.Module):
         )
         self.embedding_dim = self.n_latent_dims
 
-        self.encoder = EncoderMLP(
-            input_dim=input_dim_w * self.input_dim_h, output_dim=n_latent_dims
-        )
-        self.decoder = EncoderMLP(
-            input_dim=n_latent_dims, output_dim=input_dim_w * self.input_dim_h
-        )
+        self.encoder = EncoderMLP(input_dim=input_dim_w * self.input_dim_h, output_dim=n_latent_dims)
+        self.decoder = EncoderMLP(input_dim=n_latent_dims, output_dim=input_dim_w * self.input_dim_h)
 
     def draw_logits_forward(self, encoding_logits):
         z_embed = self.vq_layer.draw_logits_forward(encoding_logits)
