@@ -11,7 +11,8 @@ import atexit
 import math
 import queue
 import threading
-from typing import Dict, Iterator, List, NamedTuple, Optional
+from typing import NamedTuple
+from collections.abc import Iterator
 
 import torch
 
@@ -24,7 +25,7 @@ class Buffer:
     """Pinned memory for the frame-indexed cache streams of one batch."""
 
     def __init__(self, store: StreamStore, batch_size: int, window: int) -> None:
-        self.streams: Dict[str, torch.Tensor] = {
+        self.streams: dict[str, torch.Tensor] = {
             name: torch.empty(
                 (batch_size, window, *spec.shape),
                 dtype=getattr(torch, spec.dtype),
@@ -66,17 +67,17 @@ class CacheReader:
         self.device = device
         self.buffers = [Buffer(store, batch_size, window) for _ in range(num_buffers)]
         # one row per episode is small enough to stay on the GPU
-        self.episode_streams: Dict[str, torch.Tensor] = {
+        self.episode_streams: dict[str, torch.Tensor] = {
             name: store.read_all(name).to(device)
             for name, spec in store.specs.items()
             if spec.indexing == "episode"
         }
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         # after an interrupt, the training loop can still hold the iterator
         atexit.register(self.stop)
 
-    def start(self, dataset: TrajectorySlicerDataset, batches: List[List[int]]) -> None:
+    def start(self, dataset: TrajectorySlicerDataset, batches: list[list[int]]) -> None:
         """Start to read `batches`, lists of sample indices of `dataset`."""
         if self._thread is not None:
             raise RuntimeError("the buffers are already in use by another iteration")
@@ -119,7 +120,7 @@ class CacheReader:
             batch[name] = rows.expand(-1, self.window, *rows.shape[2:])
         return {**batch, **full.rest}
 
-    def _run(self, dataset: TrajectorySlicerDataset, batches: List[List[int]]) -> None:
+    def _run(self, dataset: TrajectorySlicerDataset, batches: list[list[int]]) -> None:
         try:
             for indices in batches:
                 buffer = self._empty.get()
@@ -131,7 +132,7 @@ class CacheReader:
             self._full.put(error)  # next_batch raises it in the training loop
 
     def _fill(
-        self, buffer: Buffer, dataset: TrajectorySlicerDataset, indices: List[int]
+        self, buffer: Buffer, dataset: TrajectorySlicerDataset, indices: list[int]
     ) -> FullBuffer:
         # the split keeps its own episode numbers, the cache has those of the dataset
         split = dataset.dataset

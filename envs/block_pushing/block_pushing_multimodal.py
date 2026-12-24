@@ -19,7 +19,6 @@ import einops
 import collections
 import logging
 import math
-from typing import Dict, List
 
 from gym import spaces
 from gym.envs import registration
@@ -32,7 +31,6 @@ import numpy as np
 from scipy.spatial import transform
 import pybullet
 import pybullet_utils.bullet_client as bullet_client
-from typing import Optional
 
 import torch
 
@@ -499,7 +497,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
           dict containing 'robots', 'robot_end_effectors', 'targets', 'objects',
             each containing a list of ObjState.
         """
-        state: Dict[str, List[ObjState]] = {}
+        state: dict[str, list[ObjState]] = {}
 
         state["robots"] = [
             XarmState.get_bullet_state(
@@ -579,7 +577,7 @@ class BlockPushMultimodalMultiview(BlockPushMultimodal):
     def __init__(
             self,
             id=None,
-            view_idx: Optional[int] = None,
+            view_idx: int | None = None,
             *args, **kwargs
                 ):
         self.view_idx = view_idx

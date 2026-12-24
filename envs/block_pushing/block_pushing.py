@@ -19,7 +19,6 @@ import collections
 import enum
 import math
 import time
-from typing import Dict, List
 
 import gym
 from gym import spaces
@@ -709,7 +708,7 @@ class BlockPush(gym.Env):
           dict containing 'robots', 'robot_end_effectors', 'targets', 'objects',
             each containing a list of ObjState.
         """
-        state: Dict[str, List[ObjState]] = {}
+        state: dict[str, list[ObjState]] = {}
 
         state["robots"] = [
             XarmState.get_bullet_state(

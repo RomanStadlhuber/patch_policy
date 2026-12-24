@@ -2,10 +2,9 @@ import torch
 import einops
 import numpy as np
 from pathlib import Path
-from typing import Optional
 from torch.nn.utils.rnn import pad_sequence
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Collection, Sequence
+from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
@@ -28,8 +27,8 @@ class LiberoGoalDataset(TrajectoryDataset):
     def __init__(
             self, 
             data_directory, 
-            subset_fraction: Optional[float] = None,
-            view_idx: Optional[int] = None
+            subset_fraction: float | None = None,
+            view_idx: int | None = None
         ):
         self.dir = Path(data_directory) / "libero_goal"
         self.view_idx = view_idx
@@ -102,7 +101,7 @@ class LiberoGoalDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         demo = self.demos[idx]

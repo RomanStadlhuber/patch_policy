@@ -1,4 +1,5 @@
-from typing import Tuple, Sequence, Dict, Union, Optional, Literal
+from typing import Literal
+from collections.abc import Sequence
 import numpy as np
 import math
 import torch
@@ -412,7 +413,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
         self,
         learning_rate: float = 1e-4,
         weight_decay: float = 1e-3,
-        betas: Tuple[float, float] = (0.9, 0.95),
+        betas: tuple[float, float] = (0.9, 0.95),
     ):
         optim_groups = self.get_optim_groups(weight_decay=weight_decay)
         optimizer = torch.optim.AdamW(optim_groups, lr=learning_rate, betas=betas)
@@ -421,8 +422,8 @@ class TransformerForDiffusion(ModuleAttrMixin):
     def forward(
         self,
         sample: torch.Tensor,
-        timestep: Union[torch.Tensor, float, int],
-        cond: Optional[torch.Tensor] = None,
+        timestep: torch.Tensor | float | int,
+        cond: torch.Tensor | None = None,
         **kwargs
     ):
         """
@@ -620,7 +621,7 @@ class ConditionalUnet1D(nn.Module):
     def forward(
         self,
         sample: torch.Tensor,
-        timestep: Union[torch.Tensor, float, int],
+        timestep: torch.Tensor | float | int,
         global_cond=None,
     ):
         """
@@ -787,9 +788,9 @@ class DiffusionPolicy(nn.Module):
     def forward(
         self,
         obs_seq: torch.Tensor,
-        goal_seq: Optional[torch.Tensor],
-        action_seq: Optional[torch.Tensor],
-    ) -> Tuple[Optional[torch.Tensor], Optional[torch.Tensor], Dict[str, float]]:
+        goal_seq: torch.Tensor | None,
+        action_seq: torch.Tensor | None,
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
         if action_seq is None:
             return self._predict(obs_seq, goal_seq, action_seq)
 
@@ -798,9 +799,9 @@ class DiffusionPolicy(nn.Module):
     def _update(
         self,
         obs_seq: torch.Tensor,
-        goal_seq: Optional[torch.Tensor],
-        action_seq: Optional[torch.Tensor],
-    ) -> Tuple[Optional[torch.Tensor], Optional[torch.Tensor], Dict[str, float]]:
+        goal_seq: torch.Tensor | None,
+        action_seq: torch.Tensor | None,
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
         # Assume dimensions are N T D for N sequences of T timesteps with dimension D.
         device = self.noise_pred_net.device
 
@@ -859,9 +860,9 @@ class DiffusionPolicy(nn.Module):
     def _predict(
         self,
         obs_seq: torch.Tensor,
-        goal_seq: Optional[torch.Tensor],
-        action_seq: Optional[torch.Tensor],
-    ) -> Tuple[Optional[torch.Tensor], Optional[torch.Tensor], Dict[str, float]]:
+        goal_seq: torch.Tensor | None,
+        action_seq: torch.Tensor | None,
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
 
         device = self.noise_pred_net.device
 

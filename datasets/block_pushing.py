@@ -3,9 +3,8 @@ import torch
 import einops
 import numpy as np
 from pathlib import Path
-from typing import Optional
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Collection, Sequence
+from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
@@ -15,9 +14,9 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
         self,
         data_directory: os.PathLike,
         onehot_goals=False,
-        subset_fraction: Optional[float] = None,
+        subset_fraction: float | None = None,
         prefetch: bool = True,
-        view_idx: Optional[int] = None,
+        view_idx: int | None = None,
     ):  
         self.data_directory = Path(data_directory)
         self.states = np.load(self.data_directory / "multimodal_push_observations.npy")
@@ -63,7 +62,7 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         sample: Sample = {}

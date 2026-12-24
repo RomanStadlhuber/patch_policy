@@ -9,7 +9,7 @@ from . import inference
 import torch.utils.data
 from pathlib import Path
 from hydra.types import RunMode
-from typing import Callable, Dict
+from collections.abc import Callable
 from prettytable import PrettyTable
 from collections import OrderedDict
 from torch.utils.data import random_split
@@ -156,7 +156,7 @@ def split_datasets(dataset, train_fraction=0.95, random_seed=42):
     return train_set, val_set
 
 
-def reduce_dict(f: Callable, d: Dict):
+def reduce_dict(f: Callable, d: dict):
     return {k: reduce_dict(f, v) if isinstance(v, dict) else f(v) for k, v in d.items()}
 
 

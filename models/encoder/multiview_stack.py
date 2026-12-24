@@ -2,14 +2,13 @@ import torch
 import einops
 import torchvision
 import torch.nn as nn
-from typing import List, Tuple
 
 
 class MultiviewStack(nn.Module):
     def __init__(
         self,
-        encoders: List[nn.Module],
-        normalizations: List[Tuple[List, List]],
+        encoders: list[nn.Module],
+        normalizations: list[tuple[list, list]],
         output_dim: int,
     ):
         super().__init__()

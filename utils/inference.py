@@ -3,7 +3,7 @@ import logging
 import numpy as np
 import torch.nn as nn
 from tqdm import tqdm
-from typing import Callable, List
+from collections.abc import Callable
 from accelerate import Accelerator
 from sklearn.linear_model import LinearRegression
 
@@ -239,8 +239,8 @@ def batch_knn(
 def linear_probe_with_trajectory_split(
     X: torch.Tensor,
     y: torch.Tensor,
-    train_idx: List[int],
-    val_idx: List[int],
+    train_idx: list[int],
+    val_idx: list[int],
 ):
     X_train = torch.cat([X[i] for i in train_idx]).cpu().numpy()
     y_train = torch.cat([y[i] for i in train_idx]).cpu().numpy()

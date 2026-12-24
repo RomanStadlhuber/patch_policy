@@ -4,7 +4,7 @@ import glob
 import random
 import torch
 
-from typing import List, NamedTuple, Type
+from typing import NamedTuple
 from .. import get_libero_path
 from .libero_suite_task_map import libero_task_map
 

@@ -6,7 +6,7 @@ import torch.nn as nn
 from .vqvae import VqVae
 import torch.nn.functional as F
 from accelerate import Accelerator
-from typing import Dict, Optional, Tuple, Sequence
+from collections.abc import Sequence
 from .gpt import GPT, GPTConfig
 from .utils import MLP, batch_idx
 
@@ -64,7 +64,7 @@ class BehaviorTransformer(nn.Module):
         vqvae_latent_dim: int,
         vqvae_n_embed: int,
         vqvae_groups: int,
-        vqvae_fit_steps: Optional[int],
+        vqvae_fit_steps: int | None,
         vqvae_iters: int,
         n_patches: int,
         n_layer: int,
@@ -211,9 +211,9 @@ class BehaviorTransformer(nn.Module):
     def forward(
         self,
         obs_seq: torch.Tensor,
-        goal_seq: Optional[torch.Tensor],
-        action_seq: Optional[torch.Tensor],
-    ) -> Tuple[Optional[torch.Tensor], Optional[torch.Tensor], Dict[str, float]]:
+        goal_seq: torch.Tensor | None,
+        action_seq: torch.Tensor | None,
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
         if (
             (action_seq is not None)
             and (not self.vqvae_is_fit)

@@ -5,7 +5,8 @@ https://github.com/seohongpark/ogbench/blob/master/ogbench/manipspace/envs/env.p
 
 import abc
 import contextlib
-from typing import Any, Callable, Optional, SupportsFloat
+from typing import Any, SupportsFloat
+from collections.abc import Callable
 
 import gymnasium as gym
 import mujoco
@@ -23,7 +24,7 @@ class CustomMuJoCoEnv(gym.Env, abc.ABC):
         self,
         physics_timestep: float = 0.002,
         control_timestep: float = 0.002,
-        render_mode: Optional[str] = None,
+        render_mode: str | None = None,
         width: int = 200,
         height: int = 200,
     ):
@@ -40,10 +41,10 @@ class CustomMuJoCoEnv(gym.Env, abc.ABC):
         self._passive_viewer_handle = None
         self._never_compiled = True
         self._reset_next_step = True
-        self._mjcf_model: Optional[mjcf.RootElement] = None
-        self._model: Optional[mujoco.MjModel] = None
-        self._data: Optional[mujoco.MjData] = None
-        self._renderer: Optional[mujoco.Renderer] = None
+        self._mjcf_model: mjcf.RootElement | None = None
+        self._model: mujoco.MjModel | None = None
+        self._data: mujoco.MjData | None = None
+        self._renderer: mujoco.Renderer | None = None
         self._scene_option = mujoco.MjvOption()
         self._camera = mujoco.MjvCamera()
         self._render_height = height
@@ -376,8 +377,8 @@ class CustomMuJoCoEnv(gym.Env, abc.ABC):
         camera: Any = None,
         depth: bool = False,
         segmentation: bool = False,
-        scene_option: Optional[mujoco.MjvOption] = None,
-        scene_callback: Optional[Callable[[mujoco.MjvScene], None]] = None,
+        scene_option: mujoco.MjvOption | None = None,
+        scene_callback: Callable[[mujoco.MjvScene], None] | None = None,
     ) -> np.ndarray:
         """Render the current state of the environment."""
         if self._model is None or self._data is None:

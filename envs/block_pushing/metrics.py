@@ -15,7 +15,6 @@
 
 """Metrics for the blocks environment."""
 
-from typing import Optional, Text
 
 import numpy as np
 

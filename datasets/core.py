@@ -8,7 +8,8 @@ import numpy as np
 from pathlib import Path
 from torch import default_generator, randperm
 from torch.utils.data import Dataset, Subset
-from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Callable, Collection, Sequence
 
 from datasets.streams import StreamStore, StreamWriter
 from datasets.types import EncoderRef, Sample, StreamFrames
@@ -54,7 +55,7 @@ class TrajectoryDataset(Dataset, abc.ABC):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         """
@@ -70,7 +71,7 @@ class TrajectoryDataset(Dataset, abc.ABC):
 
 
 def frames_for(
-    name: str, frames: Sequence[int], stream_frames: Optional[StreamFrames]
+    name: str, frames: Sequence[int], stream_frames: StreamFrames | None
 ) -> Sequence[int]:
     """The frames stream `name` reads: its own list if it has one, else `frames`."""
     if stream_frames is None:
@@ -100,7 +101,7 @@ class TrajectorySubset(TrajectoryDataset, Subset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         return self.dataset.get_frames(self.indices[idx], frames, stream_frames, skip)
@@ -144,9 +145,9 @@ class TrajectorySlicerDataset(Dataset):
         vqbet_get_future_action_chunk: bool = True,
         future_conditional: bool = False,
         min_future_sep: int = 0,
-        future_seq_len: Optional[int] = None,
+        future_seq_len: int | None = None,
         only_sample_tail: bool = False,
-        transform: Optional[Callable] = None,
+        transform: Callable | None = None,
         use_image_goal: bool = False,
         pad_seq_length: bool = True,  # pad actions at end to ensure fixed length
     ):
@@ -206,7 +207,7 @@ class TrajectorySlicerDataset(Dataset):
     def __len__(self):
         return len(self.slices)
 
-    def window_frames(self, idx: int) -> Tuple[int, np.ndarray]:
+    def window_frames(self, idx: int) -> tuple[int, np.ndarray]:
         """Episode of slice `idx`, and the `window` frames of its observations.
 
         The first slices of an episode are shorter than the window: their first
@@ -310,7 +311,7 @@ class TrajectoryEmbeddingDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         return {
@@ -359,7 +360,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
         cache_key: str,
         dtype: Any = np.float16,
         embed_goal: bool = False,
-        encoder: Optional[EncoderRef] = None,
+        encoder: EncoderRef | None = None,
         dataset_name: str = "",
     ):
         self.dtype = np.dtype(dtype)
@@ -446,7 +447,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         length = self.seq_lengths[idx]
@@ -490,8 +491,8 @@ def embedding_cache_key(*parts: Any) -> str:
 def random_split_traj(
     dataset: TrajectoryDataset,
     lengths: Sequence[int],
-    generator: Optional[torch.Generator] = default_generator,
-) -> List[TrajectorySubset]:
+    generator: torch.Generator | None = default_generator,
+) -> list[TrajectorySubset]:
     """
     (Modified from torch.utils.data.dataset.random_split)
 

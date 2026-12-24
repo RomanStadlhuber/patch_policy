@@ -9,7 +9,7 @@ from torch.cuda.amp import autocast
 
 from einops import rearrange, repeat, reduce, pack, unpack
 
-from typing import Callable
+from collections.abc import Callable
 
 def exists(val):
     return val is not None

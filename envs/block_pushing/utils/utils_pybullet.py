@@ -22,7 +22,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import logging
 from .pose3d import Pose3d
@@ -36,8 +36,8 @@ import pybullet
 import pybullet_data
 import pybullet_utils.bullet_client as bullet_client
 
-Vec3 = Tuple[float, float, float]
-Vec4 = Tuple[float, float, float, float]
+Vec3 = tuple[float, float, float]
+Vec4 = tuple[float, float, float, float]
 PYBULLET_STATE_VERSION = 2  # Basic versioning of serialized pybullet state.
 
 ASSET_PATH = os.environ.get("ASSET_PATH") or str(Path(__file__).resolve().parents[3])
@@ -254,9 +254,9 @@ class ObjState:
     obj_id: int
 
     # base_pose: (xyz, quat).
-    base_pose: Tuple[Vec3, Vec4]
+    base_pose: tuple[Vec3, Vec4]
     # base_vel: (vel, ang_vel).
-    base_vel: Tuple[Vec3, Vec3]
+    base_vel: tuple[Vec3, Vec3]
     joint_info: Any
     joint_state: Any
 
@@ -343,7 +343,7 @@ class XarmState(ObjState):
 
     # The set point of the robot's controller.
     target_effector_pose: Pose3d
-    goal_translation: Optional[Vec3]
+    goal_translation: Vec3 | None
 
     @staticmethod
     def get_bullet_state(client, obj_id, target_effector_pose, goal_translation):

@@ -1,5 +1,5 @@
 import torch
-from typing import Callable, List, Optional
+from collections.abc import Callable
 
 
 class MLP(torch.nn.Sequential):
@@ -90,7 +90,7 @@ class MLP(torch.nn.Sequential):
 
     Args:
         in_channels (int): Number of channels of the input
-        hidden_channels (List[int]): List of the hidden channel dimensions
+        hidden_channels (list[int]): List of the hidden channel dimensions
         norm_layer (Callable[..., torch.nn.Module], optional): Norm layer that will be stacked on top of the linear layer. If ``None`` this layer won't be used. Default: ``None``
         activation_layer (Callable[..., torch.nn.Module], optional): Activation function which will be stacked on top of the normalization layer (if not None), otherwise on top of the linear layer. If ``None`` this layer won't be used. Default: ``torch.nn.ReLU``
         inplace (bool, optional): Parameter for the activation layer, which can optionally do the operation in-place.
@@ -102,9 +102,9 @@ class MLP(torch.nn.Sequential):
     def __init__(
         self,
         in_channels: int,
-        hidden_channels: List[int],
-        activation_layer: Optional[Callable[..., torch.nn.Module]] = torch.nn.ReLU,
-        inplace: Optional[bool] = None,
+        hidden_channels: list[int],
+        activation_layer: Callable[..., torch.nn.Module] | None = torch.nn.ReLU,
+        inplace: bool | None = None,
         bias: bool = True,
         dropout: float = 0.0,
     ):

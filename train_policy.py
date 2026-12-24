@@ -6,7 +6,7 @@ import time
 import warnings
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import hydra
 import numpy as np
@@ -118,7 +118,7 @@ def load_snapshot(snapshot_path, model, optimizer, accelerator):
     return snapshot
 
 
-def export_fingerprint(data_directory: Path) -> List[str]:
+def export_fingerprint(data_directory: Path) -> list[str]:
     """Key parts that change when an exported dataset is rewritten in place.
 
     A re-export into the same directory changes the images, so it must not
@@ -139,9 +139,9 @@ def export_fingerprint(data_directory: Path) -> List[str]:
 
 def rollout_metrics(
     env_id: str,
-    max_coverage: List[float],
-    final_coverage: List[float],
-) -> Optional[Dict[str, Any]]:
+    max_coverage: list[float],
+    final_coverage: list[float],
+) -> dict[str, Any] | None:
     """Per-env rollout summary from `eval_on_env`'s per-episode lists, or None."""
     if env_id not in ["pusht", "blockpush", "cube"]:
         return None
@@ -161,7 +161,7 @@ def rollout_metrics(
 LIBERO_NUM_TASKS = 10
 
 
-def rollout_batches(cfg, num_evals: int) -> List[Tuple[int, int]]:
+def rollout_batches(cfg, num_evals: int) -> list[tuple[int, int]]:
     """Split `num_evals` episodes into batches of `cfg.num_envs` simulators.
 
     Returns (goal_idx, first_episode) for each batch. For LIBERO, `goal_idx` is
