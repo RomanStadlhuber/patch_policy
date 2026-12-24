@@ -139,9 +139,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
         ]
         self._block_ids = []
         for i in [block_pushing.BLOCK_URDF_PATH, BLOCK2_URDF_PATH]:
-            self._block_ids.append(
-                utils_pybullet.load_urdf(self._pybullet_client, i, useFixedBase=False)
-            )
+            self._block_ids.append(utils_pybullet.load_urdf(self._pybullet_client, i, useFixedBase=False))
 
         # Re-enable rendering.
         pybullet.configureDebugVisualizer(pybullet.COV_ENABLE_RENDERING, 1)
@@ -154,14 +152,8 @@ class BlockPushMultimodal(block_pushing.BlockPush):
         # Helper for choosing random block position.
         def _reset_block_pose(idx, add=0.0, avoid=None):
             def _get_random_translation():
-                block_x = (
-                    workspace_center_x
-                    + add
-                    + self._rng.uniform(low=-RANDOM_X_SHIFT, high=RANDOM_X_SHIFT)
-                )
-                block_y = -0.2 + self._rng.uniform(
-                    low=-RANDOM_Y_SHIFT, high=RANDOM_Y_SHIFT
-                )
+                block_x = workspace_center_x + add + self._rng.uniform(low=-RANDOM_X_SHIFT, high=RANDOM_X_SHIFT)
+                block_y = -0.2 + self._rng.uniform(low=-RANDOM_Y_SHIFT, high=RANDOM_Y_SHIFT)
                 block_translation = np.array([block_x, block_y, 0])
                 return block_translation
 
@@ -204,15 +196,9 @@ class BlockPushMultimodal(block_pushing.BlockPush):
             def _get_random_translation():
                 # Choose x,y randomly.
                 target_x = (
-                    workspace_center_x
-                    + add
-                    + self._rng.uniform(
-                        low=-0.05 * RANDOM_X_SHIFT, high=0.05 * RANDOM_X_SHIFT
-                    )
+                    workspace_center_x + add + self._rng.uniform(low=-0.05 * RANDOM_X_SHIFT, high=0.05 * RANDOM_X_SHIFT)
                 )
-                target_y = 0.2 + self._rng.uniform(
-                    low=-0.05 * RANDOM_Y_SHIFT, high=0.05 * RANDOM_Y_SHIFT
-                )
+                target_y = 0.2 + self._rng.uniform(low=-0.05 * RANDOM_Y_SHIFT, high=0.05 * RANDOM_Y_SHIFT)
                 target_translation = np.array([target_x, target_y, 0.020])
                 return target_translation
 
@@ -226,20 +212,14 @@ class BlockPushMultimodal(block_pushing.BlockPush):
                     # print('target inner try_idx %d, dist %.3f' % (try_idx, dist))
                     if dist > MIN_TARGET_DIST:
                         break
-            target_sampled_angle = math.pi + self._rng.uniform(
-                low=-math.pi / 30, high=math.pi / 30
-            )
-            target_rotation = transform.Rotation.from_rotvec(
-                [0, 0, target_sampled_angle]
-            )
+            target_sampled_angle = math.pi + self._rng.uniform(low=-math.pi / 30, high=math.pi / 30)
+            target_rotation = transform.Rotation.from_rotvec([0, 0, target_sampled_angle])
             self._pybullet_client.resetBasePositionAndOrientation(
                 self._target_ids[idx],
                 target_translation.tolist(),
                 target_rotation.as_quat().tolist(),
             )
-            self._target_poses[idx] = Pose3d(
-                rotation=target_rotation, translation=target_translation
-            )
+            self._target_poses[idx] = Pose3d(rotation=target_rotation, translation=target_translation)
 
         if self._target_poses is None:
             self._target_poses = [None for _ in range(len(self._target_ids))]
@@ -250,10 +230,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
             # Randomly flip the location of the targets.
             _reset_target_pose(0, add=add)
             _reset_target_pose(1, add=-add, avoid=self._target_poses[0].translation)
-            dist = np.linalg.norm(
-                self._target_poses[0].translation[0]
-                - self._target_poses[1].translation[0]
-            )
+            dist = np.linalg.norm(self._target_poses[0].translation[0] - self._target_poses[1].translation[0])
             if dist > MIN_TARGET_DIST:
                 break
         else:
@@ -287,9 +264,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
             self._reset_object_poses(workspace_center_x, workspace_center_y)
 
         else:
-            self._target_poses = [
-                self._get_target_pose(idx) for idx in self._target_ids
-            ]
+            self._target_poses = [self._get_target_pose(idx) for idx in self._target_ids]
 
         if reset_poses:
             self.step_simulation_to_stabilize()
@@ -312,24 +287,16 @@ class BlockPushMultimodal(block_pushing.BlockPush):
         xy_target = state["target_translation"]
 
         xy_block_to_target = xy_target - xy_block
-        xy_dir_block_to_target = (xy_block_to_target) / np.linalg.norm(
-            xy_block_to_target
-        )
+        xy_dir_block_to_target = (xy_block_to_target) / np.linalg.norm(xy_block_to_target)
         self.reach_target_translation = xy_block + -1 * xy_dir_block_to_target * 0.05
 
     def _compute_state(self):
         effector_pose = self._robot.forward_kinematics()
 
         def _get_block_pose(idx):
-            block_position_and_orientation = (
-                self._pybullet_client.getBasePositionAndOrientation(
-                    self._block_ids[idx]
-                )
-            )
+            block_position_and_orientation = self._pybullet_client.getBasePositionAndOrientation(self._block_ids[idx])
             block_pose = Pose3d(
-                rotation=transform.Rotation.from_quat(
-                    block_position_and_orientation[1]
-                ),
+                rotation=transform.Rotation.from_quat(block_position_and_orientation[1]),
                 translation=block_position_and_orientation[0],
             )
             return block_pose
@@ -384,9 +351,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
         targets = ["target", "target2"]
 
         def _block_target_dist(block, target):
-            return np.linalg.norm(
-                state["%s_translation" % block] - state["%s_translation" % target]
-            )
+            return np.linalg.norm(state["%s_translation" % block] - state["%s_translation" % target])
 
         def _closest_target(block):
             # Distances to all targets.
@@ -408,16 +373,12 @@ class BlockPushMultimodal(block_pushing.BlockPush):
                     dist = _block_target_dist(b, t)
                     if dist < self.goal_dist_tolerance:
                         self._in_target[t_i][b_i] = 0
-                        logger.info(
-                            f"Block {b_i} entered target {t_i} on step {self._step_num}"
-                        )
+                        logger.info(f"Block {b_i} entered target {t_i} on step {self._step_num}")
                         # Credit each block at most once. A single block can
                         # pass through both targets, but `entered` is a
                         # per-block evaluation metric and must cap at 2.
                         block_already_placed = any(
-                            self._in_target[ti][b_i] == 0
-                            for ti in range(len(targets))
-                            if ti != t_i
+                            self._in_target[ti][b_i] == 0 for ti in range(len(targets)) if ti != t_i
                         )
                         if not block_already_placed:
                             self.entered += 1
@@ -434,9 +395,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
         blocks = ["block", "block2"]
 
         def _target_block_dist(target, block):
-            return np.linalg.norm(
-                state["%s_translation" % block] - state["%s_translation" % target]
-            )
+            return np.linalg.norm(state["%s_translation" % block] - state["%s_translation" % target])
 
         def _closest_block_dist(target):
             dists = [_target_block_dist(target, b) for b in blocks]
@@ -485,9 +444,7 @@ class BlockPushMultimodal(block_pushing.BlockPush):
             ),  # theta
         )
         if image_size is not None:
-            obs_dict["rgb"] = spaces.Box(
-                low=0, high=255, shape=(image_size[0], image_size[1], 3), dtype=np.uint8
-            )
+            obs_dict["rgb"] = spaces.Box(low=0, high=255, shape=(image_size[0], image_size[1], 3), dtype=np.uint8)
         return spaces.Dict(obs_dict)
 
     def get_pybullet_state(self):
@@ -511,23 +468,17 @@ class BlockPushMultimodal(block_pushing.BlockPush):
         state["robot_end_effectors"] = []
         if self.robot.end_effector:
             state["robot_end_effectors"].append(
-                ObjState.get_bullet_state(
-                    self._pybullet_client, self.robot.end_effector
-                )
+                ObjState.get_bullet_state(self._pybullet_client, self.robot.end_effector)
             )
 
         state["targets"] = []
         if self._target_ids:
             for target_id in self._target_ids:
-                state["targets"].append(
-                    ObjState.get_bullet_state(self._pybullet_client, target_id)
-                )
+                state["targets"].append(ObjState.get_bullet_state(self._pybullet_client, target_id))
 
         state["objects"] = []
         for obj_id in self.get_obj_ids():
-            state["objects"].append(
-                ObjState.get_bullet_state(self._pybullet_client, obj_id)
-            )
+            state["objects"].append(ObjState.get_bullet_state(self._pybullet_client, obj_id))
 
         return state
 
@@ -574,18 +525,11 @@ class BlockPushMultimodal(block_pushing.BlockPush):
 
 
 class BlockPushMultimodalMultiview(BlockPushMultimodal):
-    def __init__(
-            self,
-            id=None,
-            view_idx: int | None = None,
-            *args, **kwargs
-                ):
+    def __init__(self, id=None, view_idx: int | None = None, *args, **kwargs):
         self.view_idx = view_idx
         print("view idx:", self.view_idx)
         super().__init__(*args, **kwargs)
-        self.observation_space = spaces.Box(
-            low=0, high=1, shape=(2, 3, self._image_size[0], self._image_size[1])
-        )
+        self.observation_space = spaces.Box(low=0, high=1, shape=(2, 3, self._image_size[0], self._image_size[1]))
         self._step = 0
 
     def _get_obs(self):
@@ -634,9 +578,7 @@ class BlockPushMultimodalMultiview(BlockPushMultimodal):
         return obs
 
     def set_state(self, state: collections.OrderedDict):
-        robot_t = np.array(
-            [*state["effector_translation"], block_pushing.EFFECTOR_HEIGHT]
-        )
+        robot_t = np.array([*state["effector_translation"], block_pushing.EFFECTOR_HEIGHT])
         robot_r = transform.Rotation.from_rotvec([0, np.pi, 0])
         robot_pose = Pose3d(rotation=robot_r, translation=robot_t)
         self._set_robot_target_effector_pose(robot_pose)
@@ -691,14 +633,8 @@ class BlockPushHorizontalMultimodal(BlockPushMultimodal):
         # Helper for choosing random block position.
         def _reset_block_pose(idx, add=0.0, avoid=None):
             def _get_random_translation():
-                block_x = 0.35 + 0.5 * self._rng.uniform(
-                    low=-RANDOM_X_SHIFT, high=RANDOM_X_SHIFT
-                )
-                block_y = (
-                    workspace_center_y
-                    + add
-                    + 0.5 * self._rng.uniform(low=-RANDOM_Y_SHIFT, high=RANDOM_Y_SHIFT)
-                )
+                block_x = 0.35 + 0.5 * self._rng.uniform(low=-RANDOM_X_SHIFT, high=RANDOM_X_SHIFT)
+                block_y = workspace_center_y + add + 0.5 * self._rng.uniform(low=-RANDOM_Y_SHIFT, high=RANDOM_Y_SHIFT)
                 block_translation = np.array([block_x, block_y, 0])
                 return block_translation
 
@@ -741,15 +677,9 @@ class BlockPushHorizontalMultimodal(BlockPushMultimodal):
         def _reset_target_pose(idx, add=0.0, avoid=None):
             def _get_random_translation():
                 # Choose x,y randomly.
-                target_x = 0.5 + self._rng.uniform(
-                    low=-0.05 * RANDOM_X_SHIFT, high=0.05 * RANDOM_X_SHIFT
-                )
+                target_x = 0.5 + self._rng.uniform(low=-0.05 * RANDOM_X_SHIFT, high=0.05 * RANDOM_X_SHIFT)
                 target_y = (
-                    workspace_center_y
-                    + add
-                    + self._rng.uniform(
-                        low=-0.05 * RANDOM_Y_SHIFT, high=0.05 * RANDOM_Y_SHIFT
-                    )
+                    workspace_center_y + add + self._rng.uniform(low=-0.05 * RANDOM_Y_SHIFT, high=0.05 * RANDOM_Y_SHIFT)
                 )
                 target_translation = np.array([target_x, target_y, 0.020])
                 return target_translation
@@ -764,20 +694,14 @@ class BlockPushHorizontalMultimodal(BlockPushMultimodal):
                     # print('target inner try_idx %d, dist %.3f' % (try_idx, dist))
                     if dist > MIN_TARGET_DIST:
                         break
-            target_sampled_angle = math.pi + self._rng.uniform(
-                low=-math.pi / 30, high=math.pi / 30
-            )
-            target_rotation = transform.Rotation.from_rotvec(
-                [0, 0, target_sampled_angle]
-            )
+            target_sampled_angle = math.pi + self._rng.uniform(low=-math.pi / 30, high=math.pi / 30)
+            target_rotation = transform.Rotation.from_rotvec([0, 0, target_sampled_angle])
             self._pybullet_client.resetBasePositionAndOrientation(
                 self._target_ids[idx],
                 target_translation.tolist(),
                 target_rotation.as_quat().tolist(),
             )
-            self._target_poses[idx] = Pose3d(
-                rotation=target_rotation, translation=target_translation
-            )
+            self._target_poses[idx] = Pose3d(rotation=target_rotation, translation=target_translation)
 
         if self._target_poses is None:
             self._target_poses = [None for _ in range(len(self._target_ids))]
@@ -788,10 +712,7 @@ class BlockPushHorizontalMultimodal(BlockPushMultimodal):
             # Randomly flip the location of the targets.
             _reset_target_pose(0, add=add)
             _reset_target_pose(1, add=-add, avoid=self._target_poses[0].translation)
-            dist = np.linalg.norm(
-                self._target_poses[0].translation[0]
-                - self._target_poses[1].translation[0]
-            )
+            dist = np.linalg.norm(self._target_poses[0].translation[0] - self._target_poses[1].translation[0])
             break
             # if dist > MIN_TARGET_DIST:
             #     break
@@ -803,9 +724,7 @@ class BlockPushHorizontalMultimodal(BlockPushMultimodal):
 if "BlockPushMultimodal-v0" in registration.registry.env_specs:
     del registration.registry["BlockPushMultimodal-v0"]
 
-registration.register(
-    id="BlockPushMultimodal-v0", entry_point=BlockPushMultimodal, max_episode_steps=350
-)
+registration.register(id="BlockPushMultimodal-v0", entry_point=BlockPushMultimodal, max_episode_steps=350)
 
 registration.register(
     id="BlockPushMultimodalFlipped-v0",

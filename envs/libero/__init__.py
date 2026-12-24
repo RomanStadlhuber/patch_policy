@@ -2,9 +2,7 @@ import os
 import yaml
 
 # This is a default path for localizing all the benchmark related files
-libero_config_path = os.environ.get(
-    "LIBERO_CONFIG_PATH", os.path.expanduser("~/.libero")
-)
+libero_config_path = os.environ.get("LIBERO_CONFIG_PATH", os.path.expanduser("~/.libero"))
 config_file = os.path.join(libero_config_path, "config.yaml")
 
 
@@ -72,12 +70,8 @@ if not os.path.exists(config_file):
     answer = "n"
     if answer == "y":
         # If the user wants to specify a custom storage path, prompt them to enter it
-        custom_dataset_path = input(
-            "Enter the path where you want to store the datasets: "
-        )
-        full_custom_dataset_path = os.path.join(
-            os.path.abspath(os.path.expanduser(custom_dataset_path)), "datasets"
-        )
+        custom_dataset_path = input("Enter the path where you want to store the datasets: ")
+        full_custom_dataset_path = os.path.join(os.path.abspath(os.path.expanduser(custom_dataset_path)), "datasets")
         # Check if the custom storage path exists, and create if it doesn't
 
         print("The full path of the custom storage path you entered is:")

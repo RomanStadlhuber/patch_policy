@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from .gpt import GPT, GPTConfig
 from .utils import MLP, batch_idx
 
-
 accelerator = Accelerator()
 
 
@@ -45,9 +44,7 @@ class GroupedOptimizer(torch.optim.Optimizer):
             optimizer.zero_grad(set_to_none)
 
     def state_dict(self):
-        return {
-            i: optimizer.state_dict() for i, optimizer in enumerate(self.optimizers)
-        }
+        return {i: optimizer.state_dict() for i, optimizer in enumerate(self.optimizers)}
 
     def load_state_dict(self, state_dict):
         for i, optimizer in enumerate(self.optimizers):
@@ -93,7 +90,7 @@ class BehaviorTransformer(nn.Module):
 
         self._gpt_model = GPT(
             GPTConfig(
-                block_size=obs_window_size + act_window_size, 
+                block_size=obs_window_size + act_window_size,
                 n_patches=n_patches * views,
                 n_layer=n_layer,
                 n_head=n_head,
@@ -111,9 +108,9 @@ class BehaviorTransformer(nn.Module):
         self._vqvae_model = VqVae(
             input_dim_h=act_window_size,
             input_dim_w=act_dim,
-            n_latent_dims=vqvae_latent_dim, # dim of input after encoder
-            vqvae_n_embed=vqvae_n_embed, # num of codes in the codebook
-            vqvae_groups=vqvae_groups, # num of codebooks
+            n_latent_dims=vqvae_latent_dim,  # dim of input after encoder
+            vqvae_n_embed=vqvae_n_embed,  # num of codes in the codebook
+            vqvae_groups=vqvae_groups,  # num of codebooks
             encoder_loss_multiplier=vqvae_encoder_loss_multiplier,
             act_scale=act_scale,
         )
@@ -214,11 +211,7 @@ class BehaviorTransformer(nn.Module):
         goal_seq: torch.Tensor | None,
         action_seq: torch.Tensor | None,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
-        if (
-            (action_seq is not None)
-            and (not self.vqvae_is_fit)
-            and (self.training)
-        ):
+        if (action_seq is not None) and (not self.vqvae_is_fit) and (self.training):
             action_seq_all = accelerator.gather(action_seq)
             self._collected_actions.append(self._unpack_actions(action_seq_all))
             self._maybe_fit_vq()
@@ -237,8 +230,8 @@ class BehaviorTransformer(nn.Module):
         gpt_output = self._gpt_model(gpt_input)  # N, T, n_embd
 
         cbet_logits, cbet_offsets = self._forward_heads(gpt_output)
-        predicted_action, decoded_action, sampled_centers, sampled_offsets = (
-            self._sample_action(cbet_logits, cbet_offsets)
+        predicted_action, decoded_action, sampled_centers, sampled_offsets = self._sample_action(
+            cbet_logits, cbet_offsets
         )
 
         if action_seq is not None:
@@ -253,9 +246,7 @@ class BehaviorTransformer(nn.Module):
             loss, loss_dict = None, {}
         return predicted_action, loss, loss_dict
 
-    def _calc_loss(
-        self, action_seq, predicted_action, decoded_action, sampled_centers, cbet_logits
-    ):
+    def _calc_loss(self, action_seq, predicted_action, decoded_action, sampled_centers, cbet_logits):
         action_seq = self._unpack_actions(action_seq)
         _, action_bins = self._vqvae_model.get_code(action_seq)
         # flatten for cross entropy loss
@@ -298,8 +289,8 @@ class BehaviorTransformer(nn.Module):
         return loss, loss_dict
 
     def _forward_heads(self, gpt_output):
-        cbet_logits = self._map_to_cbet_preds_bin(gpt_output) # N, T, n_embed --> N, T, G*C
-        cbet_logits = einops.rearrange(cbet_logits, "N T (G C) -> N T G C", G=self._G) # N, T, G, C
+        cbet_logits = self._map_to_cbet_preds_bin(gpt_output)  # N, T, n_embed --> N, T, G*C
+        cbet_logits = einops.rearrange(cbet_logits, "N T (G C) -> N T G C", G=self._G)  # N, T, G, C
         cbet_offsets = self._map_to_cbet_preds_offset(gpt_output)
         cbet_offsets = einops.rearrange(
             cbet_offsets,
@@ -309,23 +300,21 @@ class BehaviorTransformer(nn.Module):
             W=self._act_window_size,
             A=self._act_dim,
         )
-        return cbet_logits, cbet_offsets # (N, T, G, C), (N, T, G, C, W, A)
+        return cbet_logits, cbet_offsets  # (N, T, G, C), (N, T, G, C, W, A)
 
     def _sample_action(self, cbet_logits, cbet_offsets):
         # W = action_window
         # flatten for downstream VQ decoding
-        cbet_probs = torch.softmax(cbet_logits, dim=-1) # (N, T, G, C)
+        cbet_probs = torch.softmax(cbet_logits, dim=-1)  # (N, T, G, C)
         sampled_centers = einops.rearrange(
             torch.multinomial(cbet_probs.view(-1, self._C), num_samples=1),
             "(N T G) 1 -> N T G",
             N=cbet_probs.shape[0],
             T=cbet_probs.shape[1],
             G=self._G,
-        ) # (N, T, G), values all in [0, self._C)
-        centers = self._vqvae_model.draw_code_forward(sampled_centers).clone().detach() # N, T, l(512)
-        decoded_action = (
-            self._vqvae_model.get_action_from_latent(centers).clone().detach()
-        )  # N T W A
+        )  # (N, T, G), values all in [0, self._C)
+        centers = self._vqvae_model.draw_code_forward(sampled_centers).clone().detach()  # N, T, l(512)
+        decoded_action = self._vqvae_model.get_action_from_latent(centers).clone().detach()  # N T W A
 
         sampled_offsets = batch_idx(cbet_offsets, sampled_centers)  # N T G C W A --> N T G W A
         # offset on each residual VQ group; sum on group dim

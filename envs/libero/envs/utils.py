@@ -103,9 +103,7 @@ class MultiRegionRandomSampler(ObjectPositionSampler):
         if self.rotation is None:
             rot_angle = np.random.uniform(high=2 * np.pi, low=0)
         elif isinstance(self.rotation, collections.Iterable):
-            rot_angle = np.random.uniform(
-                high=max(self.rotation), low=min(self.rotation)
-            )
+            rot_angle = np.random.uniform(high=max(self.rotation), low=min(self.rotation))
         else:
             rot_angle = self.rotation
 
@@ -119,9 +117,7 @@ class MultiRegionRandomSampler(ObjectPositionSampler):
         else:
             # Invalid axis specified, raise error
             raise ValueError(
-                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(
-                    self.rotation_axis
-                )
+                "Invalid rotation axis specified. Must be 'x', 'y', or 'z'. Got: {}".format(self.rotation_axis)
             )
 
     def sample(self, fixtures=None, reference=None, on_top=True):
@@ -162,16 +158,12 @@ class MultiRegionRandomSampler(ObjectPositionSampler):
             base_offset = np.array(reference)
             assert (
                 base_offset.shape[0] == 3
-            ), "Invalid reference received. Should be (x,y,z) 3-tuple, but got: {}".format(
-                base_offset
-            )
+            ), "Invalid reference received. Should be (x,y,z) 3-tuple, but got: {}".format(base_offset)
 
         # Sample pos and quat for all objects assigned to this sampler
         for obj in self.mujoco_objects:
             # First make sure the currently sampled object hasn't already been sampled
-            assert (
-                obj.name not in placed_objects
-            ), "Object '{}' has already been sampled!".format(obj.name)
+            assert obj.name not in placed_objects, "Object '{}' has already been sampled!".format(obj.name)
 
             horizontal_radius = obj.horizontal_radius
             bottom_offset = obj.bottom_offset
@@ -191,9 +183,7 @@ class MultiRegionRandomSampler(ObjectPositionSampler):
                         if (
                             np.linalg.norm((object_x - x, object_y - y))
                             <= other_obj.horizontal_radius + horizontal_radius
-                        ) and (
-                            object_z - z <= other_obj.top_offset[-1] - bottom_offset[-1]
-                        ):
+                        ) and (object_z - z <= other_obj.top_offset[-1] - bottom_offset[-1]):
                             location_valid = False
                             break
 
@@ -251,16 +241,12 @@ def postprocess_model_xml(xml_str, cameras_dict={}, demo_generation=False):
             continue
         old_path_split = old_path.split("/")
         if "robosuite" in old_path_split:
-            ind = max(
-                loc for loc, val in enumerate(old_path_split) if val == "robosuite"
-            )  # last occurrence index
+            ind = max(loc for loc, val in enumerate(old_path_split) if val == "robosuite")  # last occurrence index
             new_path_split = path_split + old_path_split[ind + 1 :]
             new_path = "/".join(new_path_split)
             elem.set("file", new_path)
         elif "libero" in old_path_split and demo_generation:
-            ind = max(
-                loc for loc, val in enumerate(old_path_split) if val == "libero"
-            )  # last occurrence index
+            ind = max(loc for loc, val in enumerate(old_path_split) if val == "libero")  # last occurrence index
             new_path_split = libero_path_split + old_path_split[ind + 1 :]
             new_path = "/".join(new_path_split)
             elem.set("file", new_path)

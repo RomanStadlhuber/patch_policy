@@ -3,7 +3,8 @@ import einops
 import torch.nn as nn
 from torchvision import transforms
 
-torch.hub._validate_not_a_forked_repo=lambda a,b,c: True
+torch.hub._validate_not_a_forked_repo = lambda a, b, c: True
+
 
 class DinoV2Encoder(nn.Module):
     def __init__(self, name, feature_key, output_dim=None, postprocess=None, n_patches=256):
@@ -13,7 +14,7 @@ class DinoV2Encoder(nn.Module):
         self.base_model = torch.hub.load("facebookresearch/dinov2:b48308a", name)
         self.feature_key = feature_key
         self.emb_dim = self.base_model.num_features
-        self.output_dim = self.emb_dim # for compatibility
+        self.output_dim = self.emb_dim  # for compatibility
         if feature_key == "x_norm_patchtokens":
             self.latent_ndim = 2
         elif feature_key == "x_norm_clstoken":
@@ -25,7 +26,7 @@ class DinoV2Encoder(nn.Module):
 
         self.postprocess = postprocess
         if postprocess is not None:
-            if postprocess == 'avg_pool':
+            if postprocess == "avg_pool":
                 self.latent_ndim = 1
 
         self.normalization = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
@@ -50,7 +51,7 @@ class DinoV2Encoder(nn.Module):
         emb = self.base_model.forward_features(x)[self.feature_key]
         emb = emb.reshape(*prefix_shape, *emb.shape[1:])
 
-        if self.postprocess == 'avg_pool':
+        if self.postprocess == "avg_pool":
             emb = torch.mean(emb, dim=-2)  # (...prefix, E)
 
         if self.latent_ndim == 1:

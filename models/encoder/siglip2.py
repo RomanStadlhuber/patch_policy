@@ -2,10 +2,8 @@ import torch
 import torch.nn as nn
 import einops
 
-from transformers import (
-    AutoImageProcessor,
-    AutoModel
-)
+from transformers import AutoImageProcessor, AutoModel
+
 
 class SigLIP2Encoder(nn.Module):
     def __init__(self, name, feature_key, output_dim=None, postprocess=None, n_patches=196):
@@ -28,7 +26,7 @@ class SigLIP2Encoder(nn.Module):
         self.base_model = self.full_model.vision_model
         self.feature_key = feature_key
         self.emb_dim = self.base_model.config.hidden_size
-        self.output_dim = self.emb_dim # for compatibility
+        self.output_dim = self.emb_dim  # for compatibility
 
         if feature_key == "x_norm_patchtokens":
             self.latent_ndim = 2
@@ -39,7 +37,7 @@ class SigLIP2Encoder(nn.Module):
 
         self.postprocess = postprocess
         if postprocess is not None:
-            if postprocess == 'avg_pool':
+            if postprocess == "avg_pool":
                 self.latent_ndim = 1
 
     def forward(self, x):
@@ -65,8 +63,7 @@ class SigLIP2Encoder(nn.Module):
         device = next(self.base_model.parameters()).device
         target_dtype = next(self.base_model.parameters()).dtype
         inputs = {
-            k: v.to(device=device, dtype=target_dtype) if isinstance(v, torch.Tensor) else v
-            for k, v in inputs.items()
+            k: v.to(device=device, dtype=target_dtype) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()
         }
 
         # Run just the vision module
@@ -79,7 +76,7 @@ class SigLIP2Encoder(nn.Module):
         emb = hidden.reshape(*prefix_shape, *hidden.shape[1:])
 
         if self.postprocess == "avg_pool":
-            emb = emb.mean(dim=-2) # (...prefix, e)
+            emb = emb.mean(dim=-2)  # (...prefix, e)
 
         if self.latent_ndim == 1:
             emb = emb.unsqueeze(len(prefix_shape))

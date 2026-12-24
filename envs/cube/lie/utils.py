@@ -1,7 +1,7 @@
-'''
+"""
 Adapted from OGBench
 https://github.com/seohongpark/ogbench/blob/master/ogbench/manipspace/lie/utils.py
-'''
+"""
 
 import mujoco
 import numpy as np
@@ -9,8 +9,8 @@ import numpy as np
 
 def get_epsilon(dtype: np.dtype) -> float:
     return {
-        np.dtype('float32'): 1e-5,
-        np.dtype('float64'): 1e-10,
+        np.dtype("float32"): 1e-5,
+        np.dtype("float64"): 1e-10,
     }[dtype]
 
 
@@ -37,5 +37,5 @@ def mat2quat(mat: np.ndarray):
 def interpolate(p0, p1, alpha=0.5):
     """Interpolate between two points on a manifold."""
     assert 0.0 <= alpha <= 1.0
-    exp_func = getattr(type(p0), 'exp')
+    exp_func = getattr(type(p0), "exp")
     return p0 @ exp_func(alpha * (p0.inverse() @ p1).log())

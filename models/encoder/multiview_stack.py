@@ -15,13 +15,11 @@ class MultiviewStack(nn.Module):
         self.encoders = nn.ModuleList(encoders)
         self.normalizations = []
         for mean, std in normalizations:
-            self.normalizations.append(
-                torchvision.transforms.Normalize(mean=mean, std=std)
-            )
+            self.normalizations.append(torchvision.transforms.Normalize(mean=mean, std=std))
 
     def forward(self, x):
         orig_shape = x.shape  # NTVCHW or TVCHW
-        x = einops.rearrange(x, "... C H W -> (...) 1 C H W") # assume dset has only 1 view for now
+        x = einops.rearrange(x, "... C H W -> (...) 1 C H W")  # assume dset has only 1 view for now
         outputs = []
         for i, encoder in enumerate(self.encoders):
             this_view = x[:, i]
@@ -29,5 +27,5 @@ class MultiviewStack(nn.Module):
             outputs.append(encoder(this_view))
         out = torch.stack(outputs, dim=-1)
         out = out.reshape(*orig_shape[:-3], -1)
-        out = out.unsqueeze(1) # dummy patch dim
+        out = out.unsqueeze(1)  # dummy patch dim
         return out

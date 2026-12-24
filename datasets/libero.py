@@ -24,12 +24,7 @@ class LiberoGoalDataset(TrajectoryDataset):
     #              robot0_gripper_qpos.npy
     #              object_states.npy
     #              actions.npy
-    def __init__(
-            self, 
-            data_directory, 
-            subset_fraction: float | None = None,
-            view_idx: int | None = None
-        ):
+    def __init__(self, data_directory, subset_fraction: float | None = None, view_idx: int | None = None):
         self.dir = Path(data_directory) / "libero_goal"
         self.view_idx = view_idx
         self.task_names = list(self.dir.iterdir())
@@ -76,9 +71,7 @@ class LiberoGoalDataset(TrajectoryDataset):
             self.states[i] = torch.cat(
                 [
                     self.states[i],
-                    torch.zeros(
-                        self.states[i].shape[0], MAX_DIM - self.states[i].shape[1]
-                    ),
+                    torch.zeros(self.states[i].shape[0], MAX_DIM - self.states[i].shape[1]),
                 ],
                 dim=1,
             )

@@ -37,9 +37,9 @@ def embed_trajectory_dataset(
     device=None,
     embed_goal=False,
     dtype=None,
-):  
+):
     if False:
-    # if type(model) is nn.parallel.DistributedDataParallel:
+        # if type(model) is nn.parallel.DistributedDataParallel:
         return embed_trajectory_dataset_ddp(
             model,
             dataset,
@@ -68,16 +68,10 @@ def embed_trajectory_dataset(
                 if obs_only:
                     result.append(obs_enc)
                 else:
-                    embedded = {
-                        name: value.to(result_device)
-                        for name, value in sample.items()
-                        if name != "obs"
-                    }
+                    embedded = {name: value.to(result_device) for name, value in sample.items() if name != "obs"}
                     if embed_goal:
                         goal_enc = model(sample["goal"].to(model_device))
-                        embedded["goal"] = goal_enc.detach().to(
-                            result_device, dtype=dtype
-                        )
+                        embedded["goal"] = goal_enc.detach().to(result_device, dtype=dtype)
                     embedded["obs"] = obs_enc
                     result.append(embedded)
         return result
@@ -113,17 +107,11 @@ def embed_trajectory_dataset_ddp(
             if obs_only:
                 embeddings.append(obs_enc)
             else:
-                rest = {
-                    name: value.to(accelerator.device)
-                    for name, value in batch.items()
-                    if name != "obs"
-                }
+                rest = {name: value.to(accelerator.device) for name, value in batch.items() if name != "obs"}
                 if embed_goal:
                     rest["goal"] = model(batch["goal"].to(accelerator.device))
                 rest = {
-                    name: accelerator.gather_for_metrics(
-                        pad_to_length(value, max_T, dim=1)
-                    )
+                    name: accelerator.gather_for_metrics(pad_to_length(value, max_T, dim=1))
                     for name, value in rest.items()
                 }
                 rest["obs"] = obs_enc
@@ -137,18 +125,14 @@ def embed_trajectory_dataset_ddp(
         assert len(embeddings) == len(dataset)
     else:
         names = list(embeddings[0].keys())
-        embeddings = {
-            name: torch.cat([e[name] for e in embeddings], dim=0) for name in names
-        }
+        embeddings = {name: torch.cat([e[name] for e in embeddings], dim=0) for name in names}
         assert len(embeddings["obs"]) == len(dataset)
     for i in range(len(dataset)):
         T = dataset.get_seq_length(i)
         if obs_only:
             result.append(embeddings[i, :T].to(device))
         else:
-            result.append(
-                {name: value[i, :T].to(device) for name, value in embeddings.items()}
-            )
+            result.append({name: value[i, :T].to(device) for name, value in embeddings.items()})
     return result
 
 
@@ -182,6 +166,7 @@ def repeat_start_to_length(x: torch.Tensor, length: int, dim: int = 0):
     pad = first_frame.repeat(*repeat_shape)
     return torch.cat([pad, x], dim=dim)
 
+
 def repeat_end_to_length(x: torch.Tensor, length: int, dim: int = 0):
     """
     Pad tensor x to length along dim, repeating the last value at the end.
@@ -194,6 +179,7 @@ def repeat_end_to_length(x: torch.Tensor, length: int, dim: int = 0):
     repeat_shape[dim] = pad_size
     pad = last_frame.repeat(*repeat_shape)
     return torch.cat([x, pad], dim=dim)
+
 
 def nn_lookup(
     query: torch.Tensor,
@@ -323,9 +309,7 @@ class SGDClassifier:
         n_samples, input_dim = X.shape
         n_classes = y.max().item() + 1
         self.linear = nn.Linear(input_dim, n_classes).to(X.device)
-        optimizer = torch.optim.AdamW(
-            self.linear.parameters(), lr=self.lr, weight_decay=0.0
-        )
+        optimizer = torch.optim.AdamW(self.linear.parameters(), lr=self.lr, weight_decay=0.0)
         criterion = nn.CrossEntropyLoss()
         for j in range(self.max_iter):
             total_loss = 0

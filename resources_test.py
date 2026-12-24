@@ -51,7 +51,7 @@ def main(cfg):
 
     seed_everything(cfg.seed)
 
-    use_diffusion = "diffusion" in cfg.model['_target_']
+    use_diffusion = "diffusion" in cfg.model["_target_"]
 
     # Initialize encoder
     encoder = hydra.utils.instantiate(cfg.encoder)
@@ -61,9 +61,7 @@ def main(cfg):
 
     if cfg.load_path:
         print(f"Loading model from {cfg.load_path} ...")
-        model = torch.load(
-            cfg.load_path, map_location=device, weights_only=False
-        ).to(device)
+        model = torch.load(cfg.load_path, map_location=device, weights_only=False).to(device)
     else:
         model = hydra.utils.instantiate(cfg.model).to(device)
 
@@ -147,9 +145,9 @@ def main(cfg):
 
     goal = torch.as_tensor(goal, dtype=torch.float32, device=device)
     if goal.ndim > 1:
-        goal = einops.repeat(goal, '... -> N T ...', N=1, T=cfg.eval_window_size)
+        goal = einops.repeat(goal, "... -> N T ...", N=1, T=cfg.eval_window_size)
     else:
-        goal = einops.repeat(goal, '... -> N T ...', N=1, T=cfg.eval_window_size)
+        goal = einops.repeat(goal, "... -> N T ...", N=1, T=cfg.eval_window_size)
 
     # Warmup runs
     num_warmup = 50
@@ -159,17 +157,17 @@ def main(cfg):
     with torch.no_grad():
         for _ in range(num_warmup):
             _ = model(obs_tensor, goal, None)
-            torch.cuda.synchronize() if device.type == 'cuda' else None
+            torch.cuda.synchronize() if device.type == "cuda" else None
 
     # Benchmark inference speed (model only, no encoder)
     print(f"Benchmarking policy model inference ({num_benchmark} iterations)...")
-    torch.cuda.synchronize() if device.type == 'cuda' else None
+    torch.cuda.synchronize() if device.type == "cuda" else None
     start_time = time.perf_counter()
 
     with torch.no_grad():
         for _ in range(num_benchmark):
             _ = model(obs_tensor, goal, None)
-            torch.cuda.synchronize() if device.type == 'cuda' else None
+            torch.cuda.synchronize() if device.type == "cuda" else None
 
     end_time = time.perf_counter()
     elapsed = end_time - start_time
@@ -185,7 +183,7 @@ def main(cfg):
     print(f"\nBenchmarking full pipeline (encoder + policy) ({num_benchmark} iterations)...")
     obs_raw = torch.as_tensor(obs, dtype=torch.float32, device=device)
 
-    torch.cuda.synchronize() if device.type == 'cuda' else None
+    torch.cuda.synchronize() if device.type == "cuda" else None
     start_time = time.perf_counter()
 
     with torch.no_grad():
@@ -193,10 +191,10 @@ def main(cfg):
             # Encode observation
             obs_enc_bench = einops.rearrange(encoder(obs_raw), "N V P E -> N (V P) E")
             # Stack (simulate window)
-            obs_stacked = einops.repeat(obs_enc_bench, 'N P E -> N T P E', T=cfg.eval_window_size)
+            obs_stacked = einops.repeat(obs_enc_bench, "N P E -> N T P E", T=cfg.eval_window_size)
             # Run policy
             _ = model(obs_stacked, goal, None)
-            torch.cuda.synchronize() if device.type == 'cuda' else None
+            torch.cuda.synchronize() if device.type == "cuda" else None
 
     end_time = time.perf_counter()
     elapsed = end_time - start_time

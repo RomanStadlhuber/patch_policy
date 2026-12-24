@@ -68,9 +68,7 @@ class CacheReader:
         self.buffers = [Buffer(store, batch_size, window) for _ in range(num_buffers)]
         # one row per episode is small enough to stay on the GPU
         self.episode_streams: dict[str, torch.Tensor] = {
-            name: store.read_all(name).to(device)
-            for name, spec in store.specs.items()
-            if spec.indexing == "episode"
+            name: store.read_all(name).to(device) for name, spec in store.specs.items() if spec.indexing == "episode"
         }
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -87,9 +85,7 @@ class CacheReader:
         self._full: "queue.SimpleQueue" = queue.SimpleQueue()
         for buffer in self.buffers:
             self._empty.put(buffer)
-        self._thread = threading.Thread(
-            target=self._run, args=(dataset, batches), name="cache-reader", daemon=True
-        )
+        self._thread = threading.Thread(target=self._run, args=(dataset, batches), name="cache-reader", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -107,8 +103,7 @@ class CacheReader:
         if isinstance(full, Exception):
             raise full
         batch: Sample = {
-            name: stream[: full.size].to(self.device, non_blocking=True)
-            for name, stream in full.buffer.streams.items()
+            name: stream[: full.size].to(self.device, non_blocking=True) for name, stream in full.buffer.streams.items()
         }
         full.buffer.copied.record()
         self._empty.put(full.buffer)
@@ -131,9 +126,7 @@ class CacheReader:
         except Exception as error:
             self._full.put(error)  # next_batch raises it in the training loop
 
-    def _fill(
-        self, buffer: Buffer, dataset: TrajectorySlicerDataset, indices: list[int]
-    ) -> FullBuffer:
+    def _fill(self, buffer: Buffer, dataset: TrajectorySlicerDataset, indices: list[int]) -> FullBuffer:
         # the split keeps its own episode numbers, the cache has those of the dataset
         split = dataset.dataset
         episodes = []
@@ -149,10 +142,7 @@ class CacheReader:
             buffer,
             len(indices),
             torch.tensor(episodes).pin_memory(),
-            {
-                name: torch.stack([sample[name] for sample in rest]).pin_memory()
-                for name in rest[0]
-            },
+            {name: torch.stack([sample[name] for sample in rest]).pin_memory() for name in rest[0]},
         )
 
 

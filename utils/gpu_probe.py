@@ -164,14 +164,10 @@ def main() -> None:
     parser.add_argument("--report-s", type=float, default=1.0)
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--out", type=str, default=None, help="write samples to .npz")
-    parser.add_argument(
-        "--duration-s", type=float, default=None, help="stop after this long"
-    )
+    parser.add_argument("--duration-s", type=float, default=None, help="stop after this long")
     args = parser.parse_args()
 
-    probe = GpuProbe(
-        interval_ms=args.interval_ms, gpu_index=args.gpu, report_s=args.report_s
-    )
+    probe = GpuProbe(interval_ms=args.interval_ms, gpu_index=args.gpu, report_s=args.report_s)
     # a background job started from a non-interactive shell inherits SIGINT
     # ignored, so a launcher can only stop this with SIGTERM
     done = threading.Event()

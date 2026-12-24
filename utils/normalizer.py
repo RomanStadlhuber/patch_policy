@@ -7,9 +7,7 @@ import torch
 import torch.nn as nn
 
 
-def dict_apply(
-    x: dict[str, torch.Tensor], func: Callable[[torch.Tensor], torch.Tensor]
-) -> dict[str, torch.Tensor]:
+def dict_apply(x: dict[str, torch.Tensor], func: Callable[[torch.Tensor], torch.Tensor]) -> dict[str, torch.Tensor]:
     result = dict()
     for key, value in x.items():
         if isinstance(value, dict):
@@ -211,9 +209,7 @@ class SingleFieldLinearNormalizer(DictOfTensorMixin):
             {
                 "scale": to_tensor(scale),
                 "offset": to_tensor(offset),
-                "input_stats": nn.ParameterDict(
-                    dict_apply(input_stats_dict, to_tensor)
-                ),
+                "input_stats": nn.ParameterDict(dict_apply(input_stats_dict, to_tensor)),
             }
         )
         return cls(params_dict)

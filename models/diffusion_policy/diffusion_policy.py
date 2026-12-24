@@ -57,9 +57,7 @@ class Conv1dBlock(nn.Module):
         super().__init__()
 
         self.block = nn.Sequential(
-            nn.Conv1d(
-                inp_channels, out_channels, kernel_size, padding=kernel_size // 2
-            ),
+            nn.Conv1d(inp_channels, out_channels, kernel_size, padding=kernel_size // 2),
             nn.GroupNorm(n_groups, out_channels),
             nn.Mish(),
         )
@@ -83,16 +81,10 @@ class ConditionalResidualBlock1D(nn.Module):
         # predicts per-channel scale and bias
         cond_channels = out_channels * 2
         self.out_channels = out_channels
-        self.cond_encoder = nn.Sequential(
-            nn.Mish(), nn.Linear(cond_dim, cond_channels), nn.Unflatten(-1, (-1, 1))
-        )
+        self.cond_encoder = nn.Sequential(nn.Mish(), nn.Linear(cond_dim, cond_channels), nn.Unflatten(-1, (-1, 1)))
 
         # make sure dimensions compatible
-        self.residual_conv = (
-            nn.Conv1d(in_channels, out_channels, 1)
-            if in_channels != out_channels
-            else nn.Identity()
-        )
+        self.residual_conv = nn.Conv1d(in_channels, out_channels, 1) if in_channels != out_channels else nn.Identity()
 
     def forward(self, x, cond):
         """
@@ -193,13 +185,9 @@ class TransformerForDiffusion(ModuleAttrMixin):
                     batch_first=True,
                     norm_first=True,
                 )
-                self.encoder = nn.TransformerEncoder(
-                    encoder_layer=encoder_layer, num_layers=n_cond_layers
-                )
+                self.encoder = nn.TransformerEncoder(encoder_layer=encoder_layer, num_layers=n_cond_layers)
             else:
-                self.encoder = nn.Sequential(
-                    nn.Linear(n_emb, 4 * n_emb), nn.Mish(), nn.Linear(4 * n_emb, n_emb)
-                )
+                self.encoder = nn.Sequential(nn.Linear(n_emb, 4 * n_emb), nn.Mish(), nn.Linear(4 * n_emb, n_emb))
             # decoder
             decoder_layer = nn.TransformerDecoderLayer(
                 d_model=n_emb,
@@ -210,9 +198,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
                 batch_first=True,
                 norm_first=True,  # important for stability
             )
-            self.decoder = nn.TransformerDecoder(
-                decoder_layer=decoder_layer, num_layers=n_layer
-            )
+            self.decoder = nn.TransformerDecoder(decoder_layer=decoder_layer, num_layers=n_layer)
         else:
             # encoder only BERT
             encoder_only = True
@@ -226,9 +212,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
                 batch_first=True,
                 norm_first=True,
             )
-            self.encoder = nn.TransformerEncoder(
-                encoder_layer=encoder_layer, num_layers=n_layer
-            )
+            self.encoder = nn.TransformerEncoder(encoder_layer=encoder_layer, num_layers=n_layer)
         self.n_patches = n_patches
         # attention mask
         if causal_attn:
@@ -237,11 +221,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
             # therefore, the upper triangle should be -inf and others (including diag) should be 0.
             sz = T
             mask = (torch.triu(torch.ones(sz, sz)) == 1).transpose(0, 1)
-            mask = (
-                mask.float()
-                .masked_fill(mask == 0, float("-inf"))
-                .masked_fill(mask == 1, float(0.0))
-            )
+            mask = mask.float().masked_fill(mask == 0, float("-inf")).masked_fill(mask == 1, float(0.0))
             self.register_buffer("mask", mask)
 
             if time_as_cond and obs_as_cond:
@@ -269,8 +249,8 @@ class TransformerForDiffusion(ModuleAttrMixin):
                     # rows corresponding to windows 0..obs_step:
                     rows_to_use = (obs_step + 1) * self.n_patches  # count of patch-rows to include
                     # take those rows from patch_block and see which columns are reachable
-                    rows = patch_block[:rows_to_use, :]               # shape (rows_to_use, S_patches)
-                    allowed_cols = rows.any(dim=0)                    # shape (S_patches,)
+                    rows = patch_block[:rows_to_use, :]  # shape (rows_to_use, S_patches)
+                    allowed_cols = rows.any(dim=0)  # shape (S_patches,)
                     # fill memory boolean skipping time token at index 0
                     mem_bool[t_idx, 1:] = allowed_cols
 
@@ -387,14 +367,10 @@ class TransformerForDiffusion(ModuleAttrMixin):
         param_dict = {pn: p for pn, p in self.named_parameters()}
         inter_params = decay & no_decay
         union_params = decay | no_decay
-        assert (
-            len(inter_params) == 0
-        ), "parameters %s made it into both decay/no_decay sets!" % (str(inter_params),)
+        assert len(inter_params) == 0, "parameters %s made it into both decay/no_decay sets!" % (str(inter_params),)
         assert (
             len(param_dict.keys() - union_params) == 0
-        ), "parameters %s were not separated into either decay/no_decay set!" % (
-            str(param_dict.keys() - union_params),
-        )
+        ), "parameters %s were not separated into either decay/no_decay set!" % (str(param_dict.keys() - union_params),)
 
         # create the pytorch optimizer object
         optim_groups = [
@@ -420,11 +396,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
         return optimizer
 
     def forward(
-        self,
-        sample: torch.Tensor,
-        timestep: torch.Tensor | float | int,
-        cond: torch.Tensor | None = None,
-        **kwargs
+        self, sample: torch.Tensor, timestep: torch.Tensor | float | int, cond: torch.Tensor | None = None, **kwargs
     ):
         """
         x: (B,T,input_dim)
@@ -435,9 +407,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
         # 1. time
         timesteps = timestep
         if not torch.is_tensor(timesteps):
-            timesteps = torch.tensor(
-                [timesteps], dtype=torch.long, device=sample.device
-            )
+            timesteps = torch.tensor([timesteps], dtype=torch.long, device=sample.device)
         elif torch.is_tensor(timesteps) and len(timesteps.shape) == 0:
             timesteps = timesteps[None].to(sample.device)
         # broadcast to batch dimension in a way that's compatible with ONNX/Core ML
@@ -452,9 +422,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
             # BERT
             token_embeddings = torch.cat([time_emb, input_emb], dim=1)
             t = token_embeddings.shape[1]
-            position_embeddings = self.pos_emb[
-                :, :t, :
-            ]  # each position maps to a (learnable) vector
+            position_embeddings = self.pos_emb[:, :t, :]  # each position maps to a (learnable) vector
             x = self.drop(token_embeddings + position_embeddings)
             # (B,T+1,n_emb)
             x = self.encoder(src=x, mask=self.mask)
@@ -469,9 +437,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
                 # (B,To,n_emb)
                 cond_embeddings = torch.cat([cond_embeddings, cond_obs_emb], dim=1)
             tc = cond_embeddings.shape[1]
-            position_embeddings = self.cond_pos_emb[
-                :, :tc, :
-            ]  # each position maps to a (learnable) vector
+            position_embeddings = self.cond_pos_emb[:, :tc, :]  # each position maps to a (learnable) vector
             x = self.drop(cond_embeddings + position_embeddings)
             x = self.encoder(x)
             memory = x
@@ -480,14 +446,10 @@ class TransformerForDiffusion(ModuleAttrMixin):
             # decoder
             token_embeddings = input_emb
             t = token_embeddings.shape[1]
-            position_embeddings = self.pos_emb[
-                :, :t, :
-            ]  # each position maps to a (learnable) vector
+            position_embeddings = self.pos_emb[:, :t, :]  # each position maps to a (learnable) vector
             x = self.drop(token_embeddings + position_embeddings)
             # (B,T,n_emb)
-            x = self.decoder(
-                tgt=x, memory=memory, tgt_mask=self.mask, memory_mask=self.memory_mask
-            )
+            x = self.decoder(tgt=x, memory=memory, tgt_mask=self.mask, memory_mask=self.memory_mask)
             # (B,T,n_emb)
 
         # head
@@ -612,11 +574,7 @@ class ConditionalUnet1D(nn.Module):
         self.down_modules = down_modules
         self.final_conv = final_conv
 
-        print(
-            "number of parameters: {:e}".format(
-                sum(p.numel() for p in self.parameters())
-            )
-        )
+        print("number of parameters: {:e}".format(sum(p.numel() for p in self.parameters())))
 
     def forward(
         self,
@@ -637,9 +595,7 @@ class ConditionalUnet1D(nn.Module):
         # 1. time
         timesteps = timestep
         if not torch.is_tensor(timesteps):
-            timesteps = torch.tensor(
-                [timesteps], dtype=torch.long, device=sample.device
-            )
+            timesteps = torch.tensor([timesteps], dtype=torch.long, device=sample.device)
         elif torch.is_tensor(timesteps) and len(timesteps.shape) == 0:
             timesteps = timesteps[None].to(sample.device)
         # broadcast to batch dimension in a way that's compatible with ONNX/Core ML
@@ -778,8 +734,7 @@ class DiffusionPolicy(nn.Module):
         num_train_timesteps = self.noise_scheduler.config.num_train_timesteps
         if not 1 <= num_inference_steps <= num_train_timesteps:
             raise ValueError(
-                f"num_inference_steps must be in [1, {num_train_timesteps}], "
-                f"got {num_inference_steps}"
+                f"num_inference_steps must be in [1, {num_train_timesteps}], " f"got {num_inference_steps}"
             )
         # sets the strided timesteps once, not per sampling call
         self.noise_scheduler.set_timesteps(num_inference_steps)
@@ -828,7 +783,7 @@ class DiffusionPolicy(nn.Module):
         elif self.cond_method == "stack":
             cond = torch.cat([goal_seq, obs_seq], dim=-1)
 
-        obs_patches = einops.rearrange(cond, 'b t p d -> b (t p) d')
+        obs_patches = einops.rearrange(cond, "b t p d -> b (t p) d")
         obs_cond = obs_patches.to(device)
         obs_cond = obs_cond.to(next(self.noise_pred_net.parameters()).dtype)
 
@@ -838,9 +793,7 @@ class DiffusionPolicy(nn.Module):
         B = naction.shape[0]
         noise = torch.randn_like(naction, device=device)
 
-        timesteps = torch.randint(
-            0, self.noise_scheduler.config.num_train_timesteps, (B,), device=device
-        ).long()
+        timesteps = torch.randint(0, self.noise_scheduler.config.num_train_timesteps, (B,), device=device).long()
 
         noisy_actions = self.noise_scheduler.add_noise(naction, noise, timesteps)
 
@@ -888,14 +841,16 @@ class DiffusionPolicy(nn.Module):
         elif self.cond_method == "stack":
             cond = torch.cat([goal_seq, obs_seq], dim=-1)
 
-        obs_patches = einops.rearrange(cond, 'b t p d -> b (t p) d')
+        obs_patches = einops.rearrange(cond, "b t p d -> b (t p) d")
         obs_cond = obs_patches.to(device)
         obs_cond = obs_cond.to(next(self.noise_pred_net.parameters()).dtype)
 
         # sampling with EMA model
         self.ema_noise_pred_net = self.ema.averaged_model
         B = obs_cond.shape[0]
-        noisy_action = torch.randn((B, self.pred_horizon, self.action_dim), device=device, dtype=next(self.noise_pred_net.parameters()).dtype)
+        noisy_action = torch.randn(
+            (B, self.pred_horizon, self.action_dim), device=device, dtype=next(self.noise_pred_net.parameters()).dtype
+        )
         naction = noisy_action
 
         for k in self.noise_scheduler.timesteps:
@@ -932,4 +887,3 @@ class DiffusionPolicy(nn.Module):
 
     def set_normalizer(self, normalizer: LinearNormalizer) -> None:
         self.normalizer = normalizer
-

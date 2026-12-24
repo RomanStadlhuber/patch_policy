@@ -17,7 +17,7 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
         subset_fraction: float | None = None,
         prefetch: bool = True,
         view_idx: int | None = None,
-    ):  
+    ):
         self.data_directory = Path(data_directory)
         self.states = np.load(self.data_directory / "multimodal_push_observations.npy")
         self.actions = np.load(self.data_directory / "multimodal_push_actions.npy")
@@ -70,9 +70,7 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
             if self.prefetch:
                 obs = self.obses[idx][frames]
             else:
-                obs = torch.load(self.data_directory / "obs_multiview" / f"{idx:03d}.pth")[
-                    frames
-                ]
+                obs = torch.load(self.data_directory / "obs_multiview" / f"{idx:03d}.pth")[frames]
             obs = einops.rearrange(obs, "T V H W C -> T V C H W") / 255.0
             if self.view_idx is not None:
                 obs = obs[:, self.view_idx : self.view_idx + 1]

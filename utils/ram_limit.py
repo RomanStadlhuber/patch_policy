@@ -42,10 +42,10 @@ def limit_ram(max_ram_gb):
 def _create_group(group_name, max_ram_gb):
     """Ask systemd to create the group, with this process in it."""
     function = [
-        "org.freedesktop.systemd1",          # the program: systemd
-        "/org/freedesktop/systemd1",         # its main object
+        "org.freedesktop.systemd1",  # the program: systemd
+        "/org/freedesktop/systemd1",  # its main object
         "org.freedesktop.systemd1.Manager",  # the interface of that object
-        "StartTransientUnit",                # the function: create a temporary group
+        "StartTransientUnit",  # the function: create a temporary group
     ]
     argument_types = "ssa(sv)a(sa(sv))"  # name, mode, settings, extra groups
     settings = [

@@ -1,7 +1,7 @@
-'''
+"""
 Adapted from OGBench
 https://github.com/seohongpark/ogbench/blob/master/ogbench/manipspace/lie/se3.py
-'''
+"""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class SE3:
     def __repr__(self) -> str:
         quat = np.round(self.wxyz_xyz[:4], 5)
         xyz = np.round(self.wxyz_xyz[4:], 5)
-        return f'{self.__class__.__name__}(wxyz={quat}, xyz={xyz})'
+        return f"{self.__class__.__name__}(wxyz={quat}, xyz={xyz})"
 
     @staticmethod
     def identity() -> SE3:
@@ -154,4 +154,4 @@ class SE3:
         elif isinstance(other, SE3):
             return self.multiply(other=other)
         else:
-            raise ValueError(f'Unsupported argument type for @ operator: {type(other)}')
+            raise ValueError(f"Unsupported argument type for @ operator: {type(other)}")

@@ -40,9 +40,7 @@ class TargetZone(SiteObject):
         # site_pos="0 0 0",
         # site_quat="1 0 0 0",
     ):
-        self.category_name = "_".join(
-            re.sub(r"([A-Z])", r" \1", self.__class__.__name__).split()
-        ).lower()
+        self.category_name = "_".join(re.sub(r"([A-Z])", r" \1", self.__class__.__name__).split()).lower()
         self.size = (zone_size[0], zone_size[1], zone_height)
         self.pos = zone_centroid_xy + (z_offset,)
         self.quat = (1, 0, 0, 0)

@@ -70,9 +70,18 @@ def nvtx_iter(iterable, name, nvtx_range):
         yield item
 
 
-def save_snapshot(save_path, model, optimizer, accelerator, epoch,
-                  wandb_run_id, metrics_history, reward_history, best_eval_metric,
-                  lr_scheduler=None):
+def save_snapshot(
+    save_path,
+    model,
+    optimizer,
+    accelerator,
+    epoch,
+    wandb_run_id,
+    metrics_history,
+    reward_history,
+    best_eval_metric,
+    lr_scheduler=None,
+):
     # Snapshot the full training state so a preempted/requeued job can resume.
     model_raw = accelerator.unwrap_model(model)
     snapshot = {
@@ -93,9 +102,7 @@ def save_snapshot(save_path, model, optimizer, accelerator, epoch,
 
 
 def load_snapshot(snapshot_path, model, optimizer, accelerator):
-    snapshot = torch.load(
-        snapshot_path, map_location=accelerator.device, weights_only=False
-    )
+    snapshot = torch.load(snapshot_path, map_location=accelerator.device, weights_only=False)
     # Load the full model object, then copy its state into the prepared model
     saved_model = snapshot["model"]
     model_raw = accelerator.unwrap_model(model)
@@ -214,16 +221,12 @@ def main(cfg):
             raise
         torch.distributed.barrier()
     process_group_kwargs = InitProcessGroupKwargs(
-            timeout=timedelta(hours=2),  # Extended timeout for eval variance
-        )
+        timeout=timedelta(hours=2),  # Extended timeout for eval variance
+    )
     dist_kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
-    accelerator = Accelerator(
-        log_with="wandb", kwargs_handlers=[process_group_kwargs, dist_kwargs]
-    )
+    accelerator = Accelerator(log_with="wandb", kwargs_handlers=[process_group_kwargs, dist_kwargs])
     logger.info(f"Mixed precision: {accelerator.mixed_precision}")
-    logger.info(
-        f"rank: {accelerator.local_process_index}"
-    )
+    logger.info(f"rank: {accelerator.local_process_index}")
     device = accelerator.device
     logger.info(f"device: {device}")
     assert cfg.batch_size % accelerator.num_processes == 0, (
@@ -245,7 +248,7 @@ def main(cfg):
     print(OmegaConf.to_yaml(cfg))
     seed_everything(cfg.seed)
 
-    use_diffusion = "diffusion" in cfg.model['_target_']
+    use_diffusion = "diffusion" in cfg.model["_target_"]
 
     save_path = Path(os.getcwd())
     model_name = os.getcwd().split("outputs/")[-1]
@@ -296,15 +299,10 @@ def main(cfg):
     if cfg.load_path:
         ckpt = Path(cfg.load_path)
         if not ckpt.is_file():
-            raise FileNotFoundError(
-                f"load_path must be a model_<tag>.pt file written by save_model(), "
-                f"got: {ckpt}"
-            )
+            raise FileNotFoundError(f"load_path must be a model_<tag>.pt file written by save_model(), " f"got: {ckpt}")
         print(f"Loading model from {ckpt} ...")
         # the file holds a whole nn.Module, not tensors
-        model = torch.load(
-            ckpt, map_location=cfg.device, weights_only=False
-        ).to(cfg.device)
+        model = torch.load(ckpt, map_location=cfg.device, weights_only=False).to(cfg.device)
     else:
         model = hydra.utils.instantiate(cfg.model).to(cfg.device)
 
@@ -350,7 +348,6 @@ def main(cfg):
     # No need to create directory or wait - Hydra already set up the working directory
     accelerator.wait_for_everyone()
 
-
     ##############################################
     print("\n" + "=" * 60)
     print("MODEL PARAMETER COUNTS")
@@ -383,8 +380,7 @@ def main(cfg):
     if use_image_goal and cfg.env.gym.id != "libero_goal":
         # fail before the encoder pass, not at the first eval
         raise NotImplementedError(
-            f"use_image_goal: eval has no goal images for env '{cfg.env.gym.id}'. "
-            "Add them where goal_fn is defined."
+            f"use_image_goal: eval has no goal images for env '{cfg.env.gym.id}'. " "Add them where goal_fn is defined."
         )
 
     precompute_embeddings = cfg.get("precompute_embeddings", True)
@@ -411,9 +407,7 @@ def main(cfg):
         raise ValueError(f"loader_buffers must be at least 2, got {loader_buffers}")
     precompute_start = time.perf_counter()
     if use_file_cache:
-        cache_dir = cfg.get("embedding_cache_dir", None) or (
-            Path(cfg.env_vars.dataset_root) / "embedding_cache"
-        )
+        cache_dir = cfg.get("embedding_cache_dir", None) or (Path(cfg.env_vars.dataset_root) / "embedding_cache")
         np_dtype = np.float16 if embedding_fp16 else np.float32
         cache_key_parts = [
             OmegaConf.to_yaml(cfg.encoder, resolve=True),
@@ -431,9 +425,14 @@ def main(cfg):
             "feature_key": cfg.encoder.get("feature_key", ""),
         }
         embedded = FileEmbeddingDataset(
-            encoder, dataset, cache_dir, cache_key,
-            dtype=np_dtype, embed_goal=use_image_goal,
-            encoder=encoder_ref, dataset_name=Path(cfg.dataset.data_directory).name,
+            encoder,
+            dataset,
+            cache_dir,
+            cache_key,
+            dtype=np_dtype,
+            embed_goal=use_image_goal,
+            encoder=encoder_ref,
+            dataset_name=Path(cfg.dataset.data_directory).name,
         )
         # split after embedding: random_split_traj only sees len(dataset), which
         # is unchanged, so a given seed picks the same episodes either way
@@ -450,11 +449,17 @@ def main(cfg):
         )
         if precompute_embeddings:
             train_data = TrajectoryEmbeddingDataset(
-                encoder, train_data, device='cpu', embed_goal=use_image_goal,
+                encoder,
+                train_data,
+                device="cpu",
+                embed_goal=use_image_goal,
                 dtype=embedding_dtype,
             )
             test_data = TrajectoryEmbeddingDataset(
-                encoder, test_data, device='cpu', embed_goal=use_image_goal,
+                encoder,
+                test_data,
+                device="cpu",
+                embed_goal=use_image_goal,
                 dtype=embedding_dtype,
             )
     precompute_s = time.perf_counter() - precompute_start
@@ -480,9 +485,7 @@ def main(cfg):
             num_buffers=loader_buffers,
             device=device,
         )
-        train_loader = CacheLoader(
-            train_data, cache_reader, shuffle=True, seed=cfg.seed, first_epoch=start_epoch
-        )
+        train_loader = CacheLoader(train_data, cache_reader, shuffle=True, seed=cfg.seed, first_epoch=start_epoch)
         test_loader = CacheLoader(test_data, cache_reader)
     else:
         num_workers = cfg.get("num_workers", 0)
@@ -505,17 +508,18 @@ def main(cfg):
             # LIBERO Goal: 10 tasks with 50 demos each, one goal embedding per task
             goals_cache = []
             for i in range(LIBERO_NUM_TASKS):
-            # for i in range(len(dataset) // 50):
+                # for i in range(len(dataset) // 50):
                 idx = i * 50
                 last_obs = dataset.get_frames(idx, [-1])["obs"]  # 1 V C H W
                 last_obs = last_obs.to(cfg.device)
                 embd = encoder(last_obs)[0]  # V P E
                 assert embd.ndim == 3, "expect V P E here"
-                embd = einops.rearrange(embd, "V P E -> (V P) E") # don't flatten patch dim
+                embd = einops.rearrange(embd, "V P E -> (V P) E")  # don't flatten patch dim
                 goals_cache.append(embd)
 
         def goal_fn(goal_idx):
             return goals_cache[goal_idx]
+
     else:
         empty_tensor = torch.zeros(1)
 
@@ -570,13 +574,8 @@ def main(cfg):
                 env.seed([base_seed + j for j in range(cfg.num_envs)])
             raw_obs = env.reset(goal_idx=goal_idx)
             this_obs = raw_obs  # N V C H W
-            print(
-                f"Eval batch {batch_idx + 1}/{len(batches)}: goal {goal_idx}, "
-                f"{cfg.num_envs} episodes"
-            )
-            assert (
-                this_obs.min() >= 0 and this_obs.max() <= 1
-            ), "expect 0-1 range observation"
+            print(f"Eval batch {batch_idx + 1}/{len(batches)}: goal {goal_idx}, " f"{cfg.num_envs} episodes")
+            assert this_obs.min() >= 0 and this_obs.max() <= 1, "expect 0-1 range observation"
             this_obs_enc = embed(encoder, this_obs)  # N (V P) E. from now on V is folded into P
             obs_stack.append(this_obs_enc)
             done, total_reward = np.array([False]), 0
@@ -586,7 +585,7 @@ def main(cfg):
                 obs = einops.rearrange(obs, "T N P E -> N T P E")
                 goal = torch.as_tensor(goal, dtype=torch.float32, device=cfg.device)
                 # goal = embed(encoder, goal)
-                goal = einops.repeat(goal, '... -> N T ...', N=cfg.num_envs, T=cfg.eval_window_size)
+                goal = einops.repeat(goal, "... -> N T ...", N=cfg.num_envs, T=cfg.eval_window_size)
                 action, _, _ = model(obs, goal, None)
                 # action was T, Chunk, Action_dim for single env
                 # now it's N, T, C, A for vector env
@@ -673,9 +672,7 @@ def main(cfg):
     # when an eval beats all previous ones (see final_eval_on_env below).
     # Restore it from the snapshot when resuming so the "best so far" gate
     # stays consistent across preemption.
-    best_eval_metric = (
-        resume_best_eval_metric if resume_best_eval_metric is not None else float("-inf")
-    )
+    best_eval_metric = resume_best_eval_metric if resume_best_eval_metric is not None else float("-inf")
 
     # x-axis of every logged series: optimizer steps done so far. One step per
     # batch, so a resumed run at start_epoch continues on the same step values.
@@ -748,20 +745,17 @@ def main(cfg):
             )
             metrics_logger.log_scalars(
                 {"time/rollout_s": time.perf_counter() - rollout_start},
-                step=epoch_start_step, epoch=epoch,
+                step=epoch_start_step,
+                epoch=epoch,
             )
             reward_history.append(avg_reward)
             with open("{}/completion_idx_{}.json".format(save_path, epoch), "wb") as fp:
                 pickle.dump(completion_id_list, fp)
-            metrics_logger.log_scalars(
-                {"rollout/avg_reward": avg_reward}, step=epoch_start_step, epoch=epoch
-            )
+            metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=epoch_start_step, epoch=epoch)
             metrics = rollout_metrics(cfg.env.gym.id, max_coverage, final_coverage)
             if metrics is not None:
                 print("final coverage mean: ", sum(final_coverage) / len(final_coverage))
-                metrics_logger.log_scalars(
-                    rollout_scalars(metrics), step=epoch_start_step, epoch=epoch
-                )
+                metrics_logger.log_scalars(rollout_scalars(metrics), step=epoch_start_step, epoch=epoch)
                 metrics_history.append(metrics)
 
             # Save the ckpt only when this eval beats all previous evals on the
@@ -780,10 +774,7 @@ def main(cfg):
                 best_eval_metric = current_eval_metric
                 save_model(epoch)
             else:
-                print(
-                    f"Eval metric {current_eval_metric} <= prev best {best_eval_metric}, "
-                    f"NOT saving ckpt"
-                )
+                print(f"Eval metric {current_eval_metric} <= prev best {best_eval_metric}, " f"NOT saving ckpt")
 
             # Synchronize all processes after eval_on_env with extended timeout
             logger.info(f"Process {accelerator.local_process_index} finished eval_on_env, waiting for others...")
@@ -814,7 +805,7 @@ def main(cfg):
                     obs, goal = obs.float(), goal.float()
                     assert obs.ndim == 5, "expect N T V P E for obs"
                     assert goal.ndim == 5, "expect N T V P E for goals"
-                    obs = einops.rearrange(obs, "N T V P E -> N T (V P) E") # keep the patch dim
+                    obs = einops.rearrange(obs, "N T V P E -> N T (V P) E")  # keep the patch dim
                     goal = einops.rearrange(goal, "N T V P E -> N T (V P) E")
                     predicted_act, loss, loss_dict = model(obs, goal, act)
                     total_loss += loss.item()
@@ -827,17 +818,17 @@ def main(cfg):
                         action_diff_mean_res2 += loss_dict["action_diff_mean_res2"]
                         action_diff_max += loss_dict["action_diff_max"]
             print(f"Test loss: {total_loss / len(test_loader)}")
-            eval_scalars = {
-                "eval/{}".format(x): y / len(test_loader) for x, y in eval_sums.items()
-            }
+            eval_scalars = {"eval/{}".format(x): y / len(test_loader) for x, y in eval_sums.items()}
             if not use_diffusion:
-                eval_scalars.update({
-                    "eval/epoch_wise_action_diff": action_diff,
-                    "eval/epoch_wise_action_diff_tot": action_diff_tot,
-                    "eval/epoch_wise_action_diff_mean_res1": action_diff_mean_res1,
-                    "eval/epoch_wise_action_diff_mean_res2": action_diff_mean_res2,
-                    "eval/epoch_wise_action_diff_max": action_diff_max,
-                })
+                eval_scalars.update(
+                    {
+                        "eval/epoch_wise_action_diff": action_diff,
+                        "eval/epoch_wise_action_diff_tot": action_diff_tot,
+                        "eval/epoch_wise_action_diff_mean_res1": action_diff_mean_res1,
+                        "eval/epoch_wise_action_diff_mean_res2": action_diff_mean_res2,
+                        "eval/epoch_wise_action_diff_max": action_diff_max,
+                    }
+                )
             eval_scalars["time/eval_s"] = time.perf_counter() - eval_start
             metrics_logger.log_scalars(eval_scalars, step=epoch_start_step, epoch=epoch)
 
@@ -904,8 +895,7 @@ def main(cfg):
                 time_sums[x] += y
             with nvtx_range("log"):
                 metrics_logger.log_scalars(
-                    {**{"train/{}".format(x): y for x, y in loss_dict.items()}, **step_times,
-                     "train/lr": step_lr},
+                    {**{"train/{}".format(x): y for x, y in loss_dict.items()}, **step_times, "train/lr": step_lr},
                     step=epoch_start_step + i + 1,
                     epoch=epoch,
                 )
@@ -943,12 +933,22 @@ def main(cfg):
         accelerator.wait_for_everyone()
         if accelerator.is_main_process:
             snapshot_start = time.perf_counter()
-            save_snapshot(save_path, model, optimizer, accelerator, epoch,
-                          wandb_run_id, metrics_history, reward_history,
-                          best_eval_metric, lr_scheduler)
+            save_snapshot(
+                save_path,
+                model,
+                optimizer,
+                accelerator,
+                epoch,
+                wandb_run_id,
+                metrics_history,
+                reward_history,
+                best_eval_metric,
+                lr_scheduler,
+            )
             metrics_logger.log_scalars(
                 {"time/snapshot_s": time.perf_counter() - snapshot_start},
-                step=epoch_end_step, epoch=epoch,
+                step=epoch_end_step,
+                epoch=epoch,
             )
 
     # the last epoch leaves the model in training mode, with dropout on
@@ -963,7 +963,8 @@ def main(cfg):
     )
     metrics_logger.log_scalars(
         {"time/final_eval_s": time.perf_counter() - final_eval_start},
-        step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs,
+        step=cfg.epochs * steps_per_epoch,
+        epoch=cfg.epochs,
     )
 
     # Synchronize all processes after final eval_on_env
@@ -977,14 +978,10 @@ def main(cfg):
     print(f"Final eval, always saving ckpt to {save_path}/model_final.pt")
     save_model("final", force=True)
     reward_history.append(avg_reward)
-    metrics_logger.log_scalars(
-        {"rollout/avg_reward": avg_reward}, step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs
-    )
+    metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs)
     metrics = rollout_metrics(cfg.env.gym.id, max_coverage, final_coverage)
     if metrics is not None:
-        metrics_logger.log_scalars(
-            rollout_scalars(metrics), step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs
-        )
+        metrics_logger.log_scalars(rollout_scalars(metrics), step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs)
         metrics_history.append(metrics)
 
     with open("{}/completion_idx_final.json".format(save_path), "wb") as fp:

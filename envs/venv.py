@@ -14,9 +14,7 @@ from typing import Any
 from collections.abc import Callable
 
 gym_old_venv_step_type = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-gym_new_venv_step_type = tuple[
-    np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray
-]
+gym_new_venv_step_type = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 warnings.simplefilter("once", DeprecationWarning)
 _NP_TO_CT = {
     np.bool_: ctypes.c_bool,
@@ -32,7 +30,8 @@ _NP_TO_CT = {
     np.float64: ctypes.c_double,
 }
 
-multiprocessing.set_start_method('spawn', force=True)
+multiprocessing.set_start_method("spawn", force=True)
+
 
 def deprecation(msg: str) -> None:
     """Deprecation warning wrapper."""
@@ -94,10 +93,7 @@ class EnvWorker(ABC):
         function is determined by such kind of different signal.
         """
         if hasattr(self, "send_action"):
-            deprecation(
-                "send_action will soon be deprecated. "
-                "Please use send and recv for your own EnvWorker."
-            )
+            deprecation("send_action will soon be deprecated. " "Please use send and recv for your own EnvWorker.")
             if action is None:
                 self.is_reset = True
                 self.result = self.reset()
@@ -116,10 +112,7 @@ class EnvWorker(ABC):
         the environment is using the old step API or the new one.
         """
         if hasattr(self, "get_result"):
-            deprecation(
-                "get_result will soon be deprecated. "
-                "Please use send and recv for your own EnvWorker."
-            )
+            deprecation("get_result will soon be deprecated. " "Please use send and recv for your own EnvWorker.")
             if not self.is_reset:
                 self.result = self.get_result()
         return self.result
@@ -128,9 +121,7 @@ class EnvWorker(ABC):
     def reset(self, **kwargs: Any) -> np.ndarray | tuple[np.ndarray, dict]:
         pass
 
-    def step(
-        self, action: np.ndarray
-    ) -> gym_old_venv_step_type | gym_new_venv_step_type:
+    def step(self, action: np.ndarray) -> gym_old_venv_step_type | gym_new_venv_step_type:
         """Perform one timestep of the environment's dynamic.
 
         "send" and "recv" are coupled in sync simulation, so users only call
@@ -141,9 +132,7 @@ class EnvWorker(ABC):
         return self.recv()  # type: ignore
 
     @staticmethod
-    def wait(
-        workers: list["EnvWorker"], wait_num: int, timeout: float | None = None
-    ) -> list["EnvWorker"]:
+    def wait(workers: list["EnvWorker"], wait_num: int, timeout: float | None = None) -> list["EnvWorker"]:
         """Given a list of workers, return those ready ones."""
         raise NotImplementedError
 
@@ -203,9 +192,7 @@ def _worker(
     env_fn_wrapper: CloudpickleWrapper,
     obs_bufs: dict | tuple | ShArray | None = None,
 ) -> None:
-    def _encode_obs(
-        obs: dict | tuple | np.ndarray, buffer: dict | tuple | ShArray
-    ) -> None:
+    def _encode_obs(obs: dict | tuple | np.ndarray, buffer: dict | tuple | ShArray) -> None:
         if isinstance(obs, np.ndarray) and isinstance(buffer, ShArray):
             buffer.save(obs)
         elif isinstance(obs, tuple) and isinstance(buffer, tuple):
@@ -234,9 +221,7 @@ def _worker(
             elif cmd == "reset":
                 retval = env.reset(**data)
                 reset_returns_info = (
-                    isinstance(retval, (tuple, list))
-                    and len(retval) == 2
-                    and isinstance(retval[1], dict)
+                    isinstance(retval, (tuple, list)) and len(retval) == 2 and isinstance(retval[1], dict)
                 )
                 if reset_returns_info:
                     obs, info = retval
@@ -290,7 +275,7 @@ def _worker(
                 state = env.sample_random_init_goal_states(data)
                 p.send(state)
             elif cmd == "is_success":
-                p.send(env.is_success(data[0], data[1])) 
+                p.send(env.is_success(data[0], data[1]))
             elif cmd == "update_env":
                 p.send(env.update_env(data))
             else:
@@ -361,9 +346,7 @@ class DummyEnvWorker(EnvWorker):
 class SubprocEnvWorker(EnvWorker):
     """Subprocess worker used in SubprocVectorEnv and ShmemVectorEnv."""
 
-    def __init__(
-        self, env_fn: Callable[[], gym.Env], share_memory: bool = False
-    ) -> None:
+    def __init__(self, env_fn: Callable[[], gym.Env], share_memory: bool = False) -> None:
         self.parent_remote, self.child_remote = Pipe()
         self.share_memory = share_memory
         self.buffer: dict | tuple | ShArray | None = None
@@ -615,13 +598,9 @@ class BaseVectorEnv(object):
 
         self.env_num = len(env_fns)
         self.wait_num = wait_num or len(env_fns)
-        assert 1 <= self.wait_num <= len(env_fns), (
-            f"wait_num should be in [1, {len(env_fns)}], but got {wait_num}"
-        )
+        assert 1 <= self.wait_num <= len(env_fns), f"wait_num should be in [1, {len(env_fns)}], but got {wait_num}"
         self.timeout = timeout
-        assert self.timeout is None or self.timeout > 0, (
-            f"timeout is {timeout}, it should be positive if provided!"
-        )
+        assert self.timeout is None or self.timeout > 0, f"timeout is {timeout}, it should be positive if provided!"
         self.is_async = self.wait_num != len(env_fns) or timeout is not None
         self.waiting_conn: list[EnvWorker] = []
         # environments in self.ready_id is actually ready
@@ -634,9 +613,7 @@ class BaseVectorEnv(object):
         self.is_closed = False
 
     def _assert_is_not_closed(self) -> None:
-        assert not self.is_closed, (
-            f"Methods of {self.__class__.__name__} cannot be called after close."
-        )
+        assert not self.is_closed, f"Methods of {self.__class__.__name__} cannot be called after close."
 
     def __len__(self) -> int:
         """Return len(self), which is the number of environments."""
@@ -711,12 +688,8 @@ class BaseVectorEnv(object):
 
     def _assert_id(self, id: list[int] | np.ndarray) -> None:
         for i in id:
-            assert i not in self.waiting_id, (
-                f"Cannot interact with environment {i} which is stepping now."
-            )
-            assert i in self.ready_id, (
-                f"Can only interact with ready environments {self.ready_id}."
-            )
+            assert i not in self.waiting_id, f"Cannot interact with environment {i} which is stepping now."
+            assert i in self.ready_id, f"Can only interact with ready environments {self.ready_id}."
 
     def reset(
         self,
@@ -740,9 +713,7 @@ class BaseVectorEnv(object):
         ret_list = [self.workers[i].recv() for i in id]
 
         reset_returns_info = (
-            isinstance(ret_list[0], (tuple, list))
-            and len(ret_list[0]) == 2
-            and isinstance(ret_list[0][1], dict)
+            isinstance(ret_list[0], (tuple, list)) and len(ret_list[0]) == 2 and isinstance(ret_list[0][1], dict)
         )
         if reset_returns_info:
             obs_list = [r[0] for r in ret_list]
@@ -836,9 +807,7 @@ class BaseVectorEnv(object):
                 self.ready_id = [x for x in self.ready_id if x not in id]
             ready_conns: list[EnvWorker] = []
             while not ready_conns:
-                ready_conns = self.worker_class.wait(
-                    self.waiting_conn, self.wait_num, self.timeout
-                )
+                ready_conns = self.worker_class.wait(self.waiting_conn, self.wait_num, self.timeout)
             result = []
             for conn in ready_conns:
                 waiting_index = self.waiting_conn.index(conn)
@@ -899,10 +868,7 @@ class BaseVectorEnv(object):
         """Render all of the environments."""
         self._assert_is_not_closed()
         if self.is_async and len(self.waiting_id) > 0:
-            raise RuntimeError(
-                f"Environments {self.waiting_id} are still stepping, cannot "
-                "render them now."
-            )
+            raise RuntimeError(f"Environments {self.waiting_id} are still stepping, cannot " "render them now.")
         return [w.render(**kwargs) for w in self.workers]
 
     def close(self) -> None:
@@ -932,10 +898,7 @@ class DummyVectorEnv(BaseVectorEnv):
         return [w.check_success() for w in self.workers]
 
     def get_segmentation_of_interest(self, segmentation_images):
-        return [
-            w.get_segmentation_of_interest(img)
-            for w, img in zip(self.workers, segmentation_images)
-        ]
+        return [w.get_segmentation_of_interest(img) for w, img in zip(self.workers, segmentation_images)]
 
     def get_sim_state(self):
         return [w.get_sim_state() for w in self.workers]
@@ -983,10 +946,7 @@ class SubprocVectorEnv(BaseVectorEnv):
         return [w.check_success() for w in self.workers]
 
     def get_segmentation_of_interest(self, segmentation_images):
-        return [
-            w.get_segmentation_of_interest(img)
-            for w, img in zip(self.workers, segmentation_images)
-        ]
+        return [w.get_segmentation_of_interest(img) for w, img in zip(self.workers, segmentation_images)]
 
     def get_sim_state(self):
         return [w.get_sim_state() for w in self.workers]

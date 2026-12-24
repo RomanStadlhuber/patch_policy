@@ -41,9 +41,7 @@ class MetricsLogger:
             "final_inference_steps": cfg.get("final_inference_steps", 100),
             "ddim_eta": cfg.get("ddim_eta", 0.0),
         }
-        table = "| name | value |\n| --- | --- |\n" + "".join(
-            f"| {k} | {v} |\n" for k, v in hparams.items()
-        )
+        table = "| name | value |\n| --- | --- |\n" + "".join(f"| {k} | {v} |\n" for k, v in hparams.items())
         self.writer.add_text("hparams", table, global_step=0)
         config_yaml = OmegaConf.to_yaml(cfg, resolve=True)
         # four-space indent renders the yaml as a code block
@@ -53,7 +51,7 @@ class MetricsLogger:
         """Log the CUDA allocator peaks since the last call, then reset them."""
         if not torch.cuda.is_available():
             return
-        mib = 1024 ** 2
+        mib = 1024**2
         self.log_scalars(
             {
                 "system/vram_peak_allocated_mib": torch.cuda.max_memory_allocated() / mib,

@@ -70,9 +70,7 @@ class CubeDataset(TrajectoryDataset):
                 obs = self.obses[idx][frames]
             else:
                 vid_dir = self.data_directory / "obses"
-                obs = torch.load(
-                    str(vid_dir / f"episode_{idx:05d}.pth"), weights_only=False
-                )
+                obs = torch.load(str(vid_dir / f"episode_{idx:05d}.pth"), weights_only=False)
                 obs = obs[frames]
             obs = einops.rearrange(obs, "T H W C -> T 1 C H W") / 255.0  # T V C H W, 1 view
             sample["obs"] = torch.from_numpy(obs).float()

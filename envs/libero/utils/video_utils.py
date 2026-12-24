@@ -42,9 +42,7 @@ class VideoWriter:
                 blank_image[:, :, 0] = 0
                 blank_image[:, :, -1] = 0
                 transparency = 0.7
-                original_image = (
-                    original_image * (1 - transparency) + blank_image * transparency
-                )
+                original_image = original_image * (1 - transparency) + blank_image * transparency
 
                 self.image_buffer[idx].append(original_image.astype(np.uint8))
 
