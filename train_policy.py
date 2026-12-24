@@ -70,13 +70,13 @@ def nvtx_iter(iterable, name, nvtx_range):
         yield item
 
 
-def save_snapshot(save_path, cbet_model, optimizer, accelerator, epoch,
+def save_snapshot(save_path, model, optimizer, accelerator, epoch,
                   wandb_run_id, metrics_history, reward_history, best_eval_metric,
                   lr_scheduler=None):
     # Snapshot the full training state so a preempted/requeued job can resume.
-    cbet_model_raw = accelerator.unwrap_model(cbet_model)
+    model_raw = accelerator.unwrap_model(model)
     snapshot = {
-        "model": cbet_model_raw,
+        "model": model_raw,
         "optimizer_state_dict": optimizer.state_dict(),
         "lr_scheduler_state_dict": lr_scheduler.state_dict() if lr_scheduler is not None else None,
         "epoch": epoch,
@@ -92,28 +92,28 @@ def save_snapshot(save_path, cbet_model, optimizer, accelerator, epoch,
     tmp_path.rename(save_path / "snapshot.pt")
 
 
-def load_snapshot(snapshot_path, cbet_model, optimizer, accelerator):
+def load_snapshot(snapshot_path, model, optimizer, accelerator):
     snapshot = torch.load(
         snapshot_path, map_location=accelerator.device, weights_only=False
     )
     # Load the full model object, then copy its state into the prepared model
     saved_model = snapshot["model"]
-    cbet_model_raw = accelerator.unwrap_model(cbet_model)
+    model_raw = accelerator.unwrap_model(model)
     # DiffusionPolicy assigns ema_noise_pred_net (an alias of
     # ema.averaged_model) lazily at first rollout, so a snapshot taken after
     # a rollout has state_dict keys a freshly built model lacks. Mirror the
     # lazy init before loading so the key sets match.
     if (
         getattr(saved_model, "ema_noise_pred_net", None) is not None
-        and getattr(cbet_model_raw, "ema_noise_pred_net", None) is None
+        and getattr(model_raw, "ema_noise_pred_net", None) is None
     ):
-        cbet_model_raw.ema_noise_pred_net = cbet_model_raw.ema.averaged_model
-    cbet_model_raw.load_state_dict(saved_model.state_dict())
+        model_raw.ema_noise_pred_net = model_raw.ema.averaged_model
+    model_raw.load_state_dict(saved_model.state_dict())
     # vqvae_is_fit is a plain attribute, not part of state_dict. Without it a
     # resumed VQ-BeT re-fits a new codebook under the trained heads and
     # silently destroys the policy.
     if hasattr(saved_model, "vqvae_is_fit"):
-        cbet_model_raw.vqvae_is_fit = saved_model.vqvae_is_fit
+        model_raw.vqvae_is_fit = saved_model.vqvae_is_fit
     optimizer.load_state_dict(snapshot["optimizer_state_dict"])
     return snapshot
 
@@ -291,7 +291,7 @@ def main(cfg):
     encoder.eval()
 
     # save_model() writes the whole model as one pickled module, so a
-    # checkpoint replaces cbet_model outright and has to be loaded before the
+    # checkpoint replaces model outright and has to be loaded before the
     # setup, or else the normalizer and the optimizer bind to the model object we then discard.
     if cfg.load_path:
         ckpt = Path(cfg.load_path)
@@ -302,14 +302,14 @@ def main(cfg):
             )
         print(f"Loading model from {ckpt} ...")
         # the file holds a whole nn.Module, not tensors
-        cbet_model = torch.load(
+        model = torch.load(
             ckpt, map_location=cfg.device, weights_only=False
         ).to(cfg.device)
     else:
-        cbet_model = hydra.utils.instantiate(cfg.model).to(cfg.device)
+        model = hydra.utils.instantiate(cfg.model).to(cfg.device)
 
     if use_diffusion:
-        if getattr(cbet_model, "normalizer", None) is not None:
+        if getattr(model, "normalizer", None) is not None:
             print("Using the action normalizer stored in the checkpoint")
         else:
             actions = dataset.get_all_actions()
@@ -319,15 +319,15 @@ def main(cfg):
                 cfg.get("action_normalizer", None) or OmegaConf.create({}), resolve=True
             )
             action_normalizer.fit(actions, **normalizer_kwargs)
-            cbet_model.set_normalizer(action_normalizer)
+            model.set_normalizer(action_normalizer)
 
-    optimizer = cbet_model.configure_optimizers(
+    optimizer = model.configure_optimizers(
         weight_decay=cfg.optim.weight_decay,
         learning_rate=cfg.optim.lr,
         betas=cfg.optim.betas,
     )
 
-    cbet_model, optimizer = accelerator.prepare(cbet_model, optimizer)
+    model, optimizer = accelerator.prepare(model, optimizer)
 
     # --- Snapshot resume logic (preemptable support) ---
     # If a snapshot exists (job was preempted and requeued), restore model,
@@ -339,7 +339,7 @@ def main(cfg):
     resume_lr_scheduler_state = None
     if snapshot_path.exists():
         logger.info(f"Resuming from snapshot: {snapshot_path}")
-        snapshot = load_snapshot(snapshot_path, cbet_model, optimizer, accelerator)
+        snapshot = load_snapshot(snapshot_path, model, optimizer, accelerator)
         start_epoch = snapshot["epoch"] + 1
         resume_metrics_history = snapshot["metrics_history"]
         resume_reward_history = snapshot["reward_history"]
@@ -363,8 +363,8 @@ def main(cfg):
     print(f"  Trainable parameters: {format_params(enc_trainable):>10} ({enc_trainable:,})")
 
     # Policy model parameters
-    model_total, model_trainable = count_parameters(cbet_model)
-    print(f"\nPolicy Model (cbet_model):")
+    model_total, model_trainable = count_parameters(model)
+    print(f"\nPolicy Model:")
     print(f"  Total parameters:     {format_params(model_total):>10} ({model_total:,})")
     print(f"  Trainable parameters: {format_params(model_trainable):>10} ({model_trainable:,})")
 
@@ -587,7 +587,7 @@ def main(cfg):
                 goal = torch.as_tensor(goal, dtype=torch.float32, device=cfg.device)
                 # goal = embed(encoder, goal)
                 goal = einops.repeat(goal, '... -> N T ...', N=cfg.num_envs, T=cfg.eval_window_size)
-                action, _, _ = cbet_model(obs, goal, None)
+                action, _, _ = model(obs, goal, None)
                 # action was T, Chunk, Action_dim for single env
                 # now it's N, T, C, A for vector env
                 if use_diffusion:
@@ -658,12 +658,12 @@ def main(cfg):
             return
         if not (force or cfg.save_ckpt):
             return
-        print("cbet_model type", type(cbet_model))
-        if hasattr(cbet_model, "module"):
-            cbet_model_raw = accelerator.unwrap_model(cbet_model)
-            torch.save(cbet_model_raw, "{}/model_{}.pt".format(save_path, tag))
+        print("model type", type(model))
+        if hasattr(model, "module"):
+            model_raw = accelerator.unwrap_model(model)
+            torch.save(model_raw, "{}/model_{}.pt".format(save_path, tag))
         else:
-            torch.save(cbet_model, "{}/model_{}.pt".format(save_path, tag))
+            torch.save(model, "{}/model_{}.pt".format(save_path, tag))
 
     # Only save the init checkpoint on a fresh run, not when resuming.
     if start_epoch == 0:
@@ -721,7 +721,7 @@ def main(cfg):
         # denoising steps for rollouts; set on the model object in use, so it
         # also applies to checkpoints loaded through load_path
         if use_diffusion:
-            accelerator.unwrap_model(cbet_model).set_inference_steps(num_inference_steps)
+            accelerator.unwrap_model(model).set_inference_steps(num_inference_steps)
 
     def rollout_scalars(metrics):
         return {"rollout/{}".format(k.replace(" ", "_")): v for k, v in metrics.items()}
@@ -737,7 +737,7 @@ def main(cfg):
     for epoch in tqdm.trange(start_epoch, cfg.epochs):
         epoch_start_step = epoch * steps_per_epoch
         accelerator.wait_for_everyone()
-        cbet_model.eval()
+        model.eval()
         if (epoch + 1) % cfg.eval_on_env_freq == 0:
             set_inference_steps(cfg.get("rollout_inference_steps", 100))
             rollout_start = time.perf_counter()
@@ -816,7 +816,7 @@ def main(cfg):
                     assert goal.ndim == 5, "expect N T V P E for goals"
                     obs = einops.rearrange(obs, "N T V P E -> N T (V P) E") # keep the patch dim
                     goal = einops.rearrange(goal, "N T V P E -> N T (V P) E")
-                    predicted_act, loss, loss_dict = cbet_model(obs, goal, act)
+                    predicted_act, loss, loss_dict = model(obs, goal, act)
                     total_loss += loss.item()
                     for x, y in loss_dict.items():
                         eval_sums[x] += y
@@ -842,7 +842,7 @@ def main(cfg):
             metrics_logger.log_scalars(eval_scalars, step=epoch_start_step, epoch=epoch)
 
         accelerator.wait_for_everyone()
-        cbet_model.train()
+        model.train()
         train_loss = 0
         train_sums = defaultdict(float)
         step_times = {}
@@ -875,7 +875,7 @@ def main(cfg):
                 obs, goal = obs.float(), goal.float()
                 obs = einops.rearrange(obs, "N T V P E -> N T (V P) E")
                 goal = einops.rearrange(goal, "N T V P E -> N T (V P) E")
-                predicted_act, loss, loss_dict = cbet_model(obs, goal, act)
+                predicted_act, loss, loss_dict = model(obs, goal, act)
             with nvtx_range("loss_item"):
                 train_loss += loss.item()
             with nvtx_range("backward"):
@@ -888,11 +888,11 @@ def main(cfg):
 
             if use_diffusion:
                 with nvtx_range("ema"):
-                    if hasattr(cbet_model, "module"):
-                        cbet_model_raw = accelerator.unwrap_model(cbet_model)
-                        cbet_model_raw.ema_step()
+                    if hasattr(model, "module"):
+                        model_raw = accelerator.unwrap_model(model)
+                        model_raw.ema_step()
                     else:
-                        cbet_model.ema_step()
+                        model.ema_step()
             if log_step_times:
                 torch.cuda.synchronize()
                 # step_s: forward, backward, optimizer and EMA on the GPU
@@ -915,12 +915,12 @@ def main(cfg):
             torch.cuda.synchronize()
             torch.cuda.profiler.stop()
 
-        if hasattr(cbet_model, "module"):
-            if hasattr(accelerator.unwrap_model(cbet_model), "finish_epoch"):
-                accelerator.unwrap_model(cbet_model).finish_epoch()
+        if hasattr(model, "module"):
+            if hasattr(accelerator.unwrap_model(model), "finish_epoch"):
+                accelerator.unwrap_model(model).finish_epoch()
         else:
-            if hasattr(cbet_model, "finish_epoch"):
-                cbet_model.finish_epoch()
+            if hasattr(model, "finish_epoch"):
+                model.finish_epoch()
         print(f"Train loss: {train_loss / len(train_loader)}")
         epoch_end_step = (epoch + 1) * steps_per_epoch
         metrics_logger.log_scalars(
@@ -943,7 +943,7 @@ def main(cfg):
         accelerator.wait_for_everyone()
         if accelerator.is_main_process:
             snapshot_start = time.perf_counter()
-            save_snapshot(save_path, cbet_model, optimizer, accelerator, epoch,
+            save_snapshot(save_path, model, optimizer, accelerator, epoch,
                           wandb_run_id, metrics_history, reward_history,
                           best_eval_metric, lr_scheduler)
             metrics_logger.log_scalars(
@@ -951,6 +951,8 @@ def main(cfg):
                 step=epoch_end_step, epoch=epoch,
             )
 
+    # the last epoch leaves the model in training mode, with dropout on
+    model.eval()
     set_inference_steps(cfg.get("final_inference_steps", 100))
     final_eval_start = time.perf_counter()
     avg_reward, completion_id_list, max_coverage, final_coverage = eval_on_env(

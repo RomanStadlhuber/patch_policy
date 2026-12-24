@@ -61,21 +61,21 @@ def main(cfg):
 
     if cfg.load_path:
         print(f"Loading model from {cfg.load_path} ...")
-        cbet_model = torch.load(
+        model = torch.load(
             cfg.load_path, map_location=device, weights_only=False
         ).to(device)
     else:
-        cbet_model = hydra.utils.instantiate(cfg.model).to(device)
+        model = hydra.utils.instantiate(cfg.model).to(device)
 
     # Initialize dataset for normalizer (if diffusion)
-    if use_diffusion and getattr(cbet_model, "normalizer", None) is None:
+    if use_diffusion and getattr(model, "normalizer", None) is None:
         dataset = hydra.utils.instantiate(cfg.dataset)
         actions = dataset.get_all_actions()
         action_normalizer = LinearNormalizer()
         action_normalizer.fit(actions)
-        cbet_model.set_normalizer(action_normalizer)
+        model.set_normalizer(action_normalizer)
 
-    cbet_model.eval()
+    model.eval()
 
     # ==========================================
     # 1) & 2) Print parameter counts
@@ -91,8 +91,8 @@ def main(cfg):
     print(f"  Trainable parameters: {format_params(enc_trainable):>10} ({enc_trainable:,})")
 
     # Policy model parameters
-    model_total, model_trainable = count_parameters(cbet_model)
-    print(f"\nPolicy Model (cbet_model):")
+    model_total, model_trainable = count_parameters(model)
+    print(f"\nPolicy Model:")
     print(f"  Total parameters:     {format_params(model_total):>10} ({model_total:,})")
     print(f"  Trainable parameters: {format_params(model_trainable):>10} ({model_trainable:,})")
 
@@ -158,7 +158,7 @@ def main(cfg):
     print(f"\nWarming up ({num_warmup} iterations)...")
     with torch.no_grad():
         for _ in range(num_warmup):
-            _ = cbet_model(obs_tensor, goal, None)
+            _ = model(obs_tensor, goal, None)
             torch.cuda.synchronize() if device.type == 'cuda' else None
 
     # Benchmark inference speed (model only, no encoder)
@@ -168,7 +168,7 @@ def main(cfg):
 
     with torch.no_grad():
         for _ in range(num_benchmark):
-            _ = cbet_model(obs_tensor, goal, None)
+            _ = model(obs_tensor, goal, None)
             torch.cuda.synchronize() if device.type == 'cuda' else None
 
     end_time = time.perf_counter()
@@ -195,7 +195,7 @@ def main(cfg):
             # Stack (simulate window)
             obs_stacked = einops.repeat(obs_enc_bench, 'N P E -> N T P E', T=cfg.eval_window_size)
             # Run policy
-            _ = cbet_model(obs_stacked, goal, None)
+            _ = model(obs_stacked, goal, None)
             torch.cuda.synchronize() if device.type == 'cuda' else None
 
     end_time = time.perf_counter()
