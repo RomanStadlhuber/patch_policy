@@ -37,6 +37,7 @@ import torch.distributed as dist
 
 from resources_test import format_params, count_parameters
 from training.build import is_diffusion
+from training.checkpoint import resume, save_model, save_snapshot
 from training.env_rules import best_score, check_eval_config, eval_score
 from training.rollout import evaluate, log_rollout, make_goal_fn, wait_for_others
 
@@ -68,61 +69,6 @@ def nvtx_iter(iterable, name, nvtx_range):
             except StopIteration:
                 return
         yield item
-
-
-def save_snapshot(
-    save_path,
-    model,
-    optimizer,
-    accelerator,
-    epoch,
-    wandb_run_id,
-    metrics_history,
-    reward_history,
-    best_eval_metric,
-    lr_scheduler=None,
-):
-    # Snapshot the full training state so a preempted/requeued job can resume.
-    model_raw = accelerator.unwrap_model(model)
-    snapshot = {
-        "model": model_raw,
-        "optimizer_state_dict": optimizer.state_dict(),
-        "lr_scheduler_state_dict": lr_scheduler.state_dict() if lr_scheduler is not None else None,
-        "epoch": epoch,
-        "wandb_run_id": wandb_run_id,
-        "metrics_history": metrics_history,
-        "reward_history": reward_history,
-        "best_eval_metric": best_eval_metric,
-    }
-    # Atomic write: write to a temp file then rename, so a preemption mid-save
-    # never leaves a corrupt snapshot.pt behind.
-    tmp_path = save_path / "snapshot.pt.tmp"
-    torch.save(snapshot, tmp_path)
-    tmp_path.rename(save_path / "snapshot.pt")
-
-
-def load_snapshot(snapshot_path, model, optimizer, accelerator):
-    snapshot = torch.load(snapshot_path, map_location=accelerator.device, weights_only=False)
-    # Load the full model object, then copy its state into the prepared model
-    saved_model = snapshot["model"]
-    model_raw = accelerator.unwrap_model(model)
-    # DiffusionPolicy assigns ema_noise_pred_net (an alias of
-    # ema.averaged_model) lazily at first rollout, so a snapshot taken after
-    # a rollout has state_dict keys a freshly built model lacks. Mirror the
-    # lazy init before loading so the key sets match.
-    if (
-        getattr(saved_model, "ema_noise_pred_net", None) is not None
-        and getattr(model_raw, "ema_noise_pred_net", None) is None
-    ):
-        model_raw.ema_noise_pred_net = model_raw.ema.averaged_model
-    model_raw.load_state_dict(saved_model.state_dict())
-    # vqvae_is_fit is a plain attribute, not part of state_dict. Without it a
-    # resumed VQ-BeT re-fits a new codebook under the trained heads and
-    # silently destroys the policy.
-    if hasattr(saved_model, "vqvae_is_fit"):
-        model_raw.vqvae_is_fit = saved_model.vqvae_is_fit
-    optimizer.load_state_dict(snapshot["optimizer_state_dict"])
-    return snapshot
 
 
 def export_fingerprint(data_directory: Path) -> list[str]:
@@ -274,23 +220,8 @@ def main(cfg):
 
     model, optimizer = accelerator.prepare(model, optimizer)
 
-    # --- Snapshot resume logic (preemptable support) ---
-    # If a snapshot exists (job was preempted and requeued), restore model,
-    # optimizer, epoch counter, and bookkeeping so training continues seamlessly.
-    start_epoch = 0
-    resume_metrics_history = None
-    resume_reward_history = None
-    resume_best_eval_metric = None
-    resume_lr_scheduler_state = None
-    if snapshot_path.exists():
-        logger.info(f"Resuming from snapshot: {snapshot_path}")
-        snapshot = load_snapshot(snapshot_path, model, optimizer, accelerator)
-        start_epoch = snapshot["epoch"] + 1
-        resume_metrics_history = snapshot["metrics_history"]
-        resume_reward_history = snapshot["reward_history"]
-        resume_best_eval_metric = snapshot.get("best_eval_metric", float("-inf"))
-        resume_lr_scheduler_state = snapshot.get("lr_scheduler_state_dict")
-        logger.info(f"Resumed from epoch {snapshot['epoch']}, will start at epoch {start_epoch}")
+    state = resume(snapshot_path, model, optimizer, accelerator)
+    start_epoch = state["start_epoch"]
 
     # No need to create directory or wait - Hydra already set up the working directory
     accelerator.wait_for_everyone()
@@ -453,32 +384,16 @@ def main(cfg):
     if precompute_embeddings and getattr(dataset, "prefetch", False):
         dataset.obses = None
 
-    # Restore bookkeeping from snapshot when resuming, else start fresh.
-    metrics_history = resume_metrics_history if resume_metrics_history is not None else []
-    reward_history = resume_reward_history if resume_reward_history is not None else []
-
-    def save_model(tag, force=False):
-        # force=True always saves (init/final); otherwise gated by cfg.save_ckpt.
-        if not accelerator.is_main_process:
-            return
-        if not (force or cfg.save_ckpt):
-            return
-        print("model type", type(model))
-        if hasattr(model, "module"):
-            model_raw = accelerator.unwrap_model(model)
-            torch.save(model_raw, "{}/model_{}.pt".format(save_path, tag))
-        else:
-            torch.save(model, "{}/model_{}.pt".format(save_path, tag))
+    metrics_history = state["metrics_history"]
+    reward_history = state["reward_history"]
 
     # Only save the init checkpoint on a fresh run, not when resuming.
     if start_epoch == 0:
-        save_model("init", force=True)
+        save_model(model, accelerator, save_path, "init")
 
     # Track the best env-specific eval metric seen so far; only save a ckpt
-    # when an eval beats all previous ones (see final_eval_on_env below).
-    # Restore it from the snapshot when resuming so the "best so far" gate
-    # stays consistent across preemption.
-    best_eval_metric = resume_best_eval_metric if resume_best_eval_metric is not None else float("-inf")
+    # when an eval beats all previous ones.
+    best_eval_metric = state["best_eval_metric"]
 
     # x-axis of every logged series: optimizer steps done so far. One step per
     # batch, so a resumed run at start_epoch continues on the same step values.
@@ -497,8 +412,8 @@ def main(cfg):
             num_warmup_steps=lr_scheduler_cfg.get("warmup_epochs", 0) * steps_per_epoch,
             num_training_steps=cfg.epochs * steps_per_epoch,
         )
-        if resume_lr_scheduler_state is not None:
-            lr_scheduler.load_state_dict(resume_lr_scheduler_state)
+        if state["lr_scheduler_state"] is not None:
+            lr_scheduler.load_state_dict(state["lr_scheduler_state"])
             # load_state_dict leaves the optimizer at the LR of step 0 (0 during warmup)
             for group, lr in zip(optimizer.param_groups, lr_scheduler.get_last_lr()):
                 group["lr"] = lr
@@ -570,7 +485,8 @@ def main(cfg):
                     f"saving ckpt to {save_path}/model_{epoch}.pt"
                 )
                 best_eval_metric = current_eval_metric
-                save_model(epoch)
+                if cfg.save_ckpt:
+                    save_model(model, accelerator, save_path, epoch)
             else:
                 print(f"Eval metric {current_eval_metric} <= prev best {best_eval_metric}, " f"NOT saving ckpt")
 
@@ -766,7 +682,7 @@ def main(cfg):
     wait_for_others(accelerator, "final eval_on_env")
 
     print(f"Final eval, always saving ckpt to {save_path}/model_final.pt")
-    save_model("final", force=True)
+    save_model(model, accelerator, save_path, "final")
     log_rollout(
         cfg,
         results,
