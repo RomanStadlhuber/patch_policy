@@ -85,7 +85,7 @@ repository. This repo uses:
 
 The dataloading code reads from a single `dataset_root` directory — no code changes are needed, you only set this path.
 
-- In `./configs/train_diffusion.yaml`, under `env_vars`, set `dataset_root` to the unzipped directory (here `~/data/patch_policy_datasets`, written as an absolute path), and set `save_path` to where you want training/rollout results saved (e.g. the root directory of this repo).
+- In `./configs/train_diffusion.yaml`, under `env_vars`, set `dataset_root` to the unzipped directory (here `${oc.env:HOME}/data/patch_policy_datasets`, where `${oc.env:HOME}` is your home folder; `~` is not expanded), and set `save_path` to where you want training/rollout results saved (e.g. the root directory of this repo).
 - You can also override it per run: `uv run python train_policy.py env=pusht env_vars.dataset_root=/other/path`.
 
 The expected layout under `dataset_root` is:

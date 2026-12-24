@@ -12,8 +12,8 @@ defaults:
 
 # ---------------------------------------------------------------- this machine
 env_vars:
-  dataset_root: /home/roman/data/patch_policy_datasets
-  save_path: /home/roman/git/patch_policy   # runs go to <save_path>/outputs/
+  dataset_root: ${oc.env:HOME}/data/patch_policy_datasets
+  save_path: ${oc.env:HOME}/git/patch_policy   # runs go to <save_path>/outputs/
 
 device: cuda
 # RAM limit in GB for the run and its simulators, without swap. A run that needs
