@@ -34,7 +34,7 @@ class MetricsLogger:
         hparams = {
             "lr": cfg.optim.lr,
             "weight_decay": cfg.optim.weight_decay,
-            "betas": list(cfg.optim.betas),
+            "betas": list(cfg.optim.get("betas", [0.9, 0.999])),
             "batch_size": cfg.batch_size,
             "epochs": cfg.epochs,
             "rollout_inference_steps": cfg.get("rollout_inference_steps", 100),
