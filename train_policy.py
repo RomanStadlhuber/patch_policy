@@ -6,7 +6,6 @@ import time
 import warnings
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any
 
 import hydra
 import numpy as np
@@ -39,6 +38,14 @@ from hydra.types import RunMode
 import torch.distributed as dist
 
 from resources_test import format_params, count_parameters
+from training.env_rules import (
+    best_score,
+    check_eval_config,
+    episode_results,
+    eval_score,
+    rollout_batches,
+    rollout_metrics,
+)
 
 OmegaConf.register_new_resolver("eval", eval, replace=True)
 
@@ -144,57 +151,6 @@ def export_fingerprint(data_directory: Path) -> list[str]:
     ]
 
 
-def rollout_metrics(
-    env_id: str,
-    max_coverage: list[float],
-    final_coverage: list[float],
-) -> dict[str, Any] | None:
-    """Per-env rollout summary from `eval_on_env`'s per-episode lists, or None."""
-    if env_id not in ["pusht", "blockpush", "cube"]:
-        return None
-    metric_final = "final coverage" if env_id == "pusht" else "entered"
-    metric_max = "max coverage" if env_id == "pusht" else "moved"
-    return {
-        f"{metric_final} mean": sum(final_coverage) / len(final_coverage),
-        f"{metric_final} max": max(final_coverage),
-        f"{metric_final} min": min(final_coverage),
-        f"{metric_max} mean": sum(max_coverage) / len(max_coverage),
-        f"{metric_max} max": max(max_coverage),
-        f"{metric_max} min": min(max_coverage),
-    }
-
-
-# LIBERO Goal has a fixed set of tasks, each with its own goal image
-LIBERO_NUM_TASKS = 10
-
-
-def rollout_batches(cfg, num_evals: int) -> list[tuple[int, int]]:
-    """Split `num_evals` episodes into batches of `cfg.num_envs` simulators.
-
-    Returns (goal_idx, first_episode) for each batch. For LIBERO, `goal_idx` is
-    the task and `first_episode` counts the episodes of that task. The other
-    environments have no tasks: `goal_idx` is the number of the batch.
-    """
-    if cfg.env.gym.id != "libero_goal":
-        assert num_evals % cfg.num_envs == 0, "num_evals must be multiple of num_envs"
-        return [(batch, 0) for batch in range(num_evals // cfg.num_envs)]
-
-    assert num_evals % LIBERO_NUM_TASKS == 0, (
-        f"LIBERO: the number of rollouts ({num_evals}) must be a multiple of the "
-        f"number of tasks ({LIBERO_NUM_TASKS})"
-    )
-    episodes_per_task = num_evals // LIBERO_NUM_TASKS
-    assert episodes_per_task % cfg.num_envs == 0, (
-        f"LIBERO: the number of episodes per task ({episodes_per_task}) must be a "
-        f"multiple of num_envs ({cfg.num_envs})"
-    )
-    return [
-        (task, first_episode)
-        for task in range(LIBERO_NUM_TASKS)
-        for first_episode in range(0, episodes_per_task, cfg.num_envs)
-    ]
-
-
 @hydra.main(config_path="configs", config_name="train_diffusion", version_base="1.2")
 def main(cfg):
     # first of all: memory used before this call does not count for the limit
@@ -234,9 +190,7 @@ def main(cfg):
         f"Batch_size: {cfg.batch_size} num_processes: {accelerator.num_processes}."
     )
 
-    # fail now, not at the first or the final evaluation
-    for num_evals in (cfg.num_env_evals, cfg.num_final_evals):
-        rollout_batches(cfg, num_evals)
+    check_eval_config(cfg)
 
     OmegaConf.set_struct(cfg, False)
     cfg.effective_batch_size = cfg.batch_size
@@ -377,11 +331,6 @@ def main(cfg):
     # dataset/video already built above (before get_all_actions()); reuse them here
     # the goal is an image, so the encoder embeds it like the camera images
     use_image_goal = cfg.data.get("use_image_goal", False)
-    if use_image_goal and cfg.env.gym.id != "libero_goal":
-        # fail before the encoder pass, not at the first eval
-        raise NotImplementedError(
-            f"use_image_goal: eval has no goal images for env '{cfg.env.gym.id}'. " "Add them where goal_fn is defined."
-        )
 
     precompute_embeddings = cfg.get("precompute_embeddings", True)
     # the cached embeddings live in host RAM, not VRAM, and dominate it: fp16
@@ -505,12 +454,10 @@ def main(cfg):
 
     if use_image_goal:
         with torch.no_grad():
-            # LIBERO Goal: 10 tasks with 50 demos each, one goal embedding per task
+            # one goal embedding per task, from the goal image the dataset holds
+            assert len(dataset.goals) == cfg.env.num_tasks, "the dataset needs one goal per task"
             goals_cache = []
-            for i in range(LIBERO_NUM_TASKS):
-                # for i in range(len(dataset) // 50):
-                idx = i * 50
-                last_obs = dataset.get_frames(idx, [-1])["obs"]  # 1 V C H W
+            for last_obs in dataset.goals:  # 1 V C H W
                 last_obs = last_obs.to(cfg.device)
                 embd = encoder(last_obs)[0]  # V P E
                 assert embd.ndim == 3, "expect V P E here"
@@ -526,8 +473,8 @@ def main(cfg):
         def goal_fn(goal_idx):
             return empty_tensor
 
-    # train_data/test_data hold the embeddings now, and the LIBERO-goal branch
-    # above (if any) already read the raw frames it needs from dataset, so the
+    # train_data/test_data hold the embeddings now, and the image-goal branch
+    # above (if any) already read the goal images it needs from dataset, so the
     # prefetched raw episodes can be freed instead of staying resident for the run.
     if precompute_embeddings and getattr(dataset, "prefetch", False):
         dataset.obses = None
@@ -553,27 +500,17 @@ def main(cfg):
         avg_reward = 0
         action_list = []
         completion_id_list = []
-        avg_max_coverage = []
-        avg_final_coverage = []
+        progress = []
+        success = []
         env.seed([cfg.seed + i for i in range(cfg.num_envs)])
         batches = rollout_batches(cfg, num_evals)
-        for batch_idx, (goal_idx, first_episode) in enumerate(batches):
+        for batch_idx, (goal_idx, seeds, video_name) in enumerate(batches):
             action_list = []
             if videorecorder is not None:
                 videorecorder.init(enabled=True)
-            video_name = f"{goal_idx}"
-            if cfg.env.gym.id == "libero_goal":
-                video_name = f"task{goal_idx}_episode{first_episode}"
             obs_stack = deque(maxlen=cfg.eval_window_size)
-            if cfg.env.gym.id == "pusht":
-                # PushTEnv.reset rebuilds its RNG from the seed, so each batch needs its own seeds
-                base_seed = cfg.seed + goal_idx * cfg.num_envs
-                env.seed([base_seed + j for j in range(cfg.num_envs)])
-            elif cfg.env.gym.id == "libero_goal":
-                # the start position depends only on the task and the episode, not
-                # on num_envs. LiberoEnv.reset adds 1 to the seed.
-                base_seed = cfg.seed + goal_idx + first_episode
-                env.seed([base_seed + j for j in range(cfg.num_envs)])
+            if seeds is not None:
+                env.seed(seeds)
             raw_obs = env.reset(goal_idx=goal_idx)
             this_obs = raw_obs  # N V C H W
             print(f"Eval batch {batch_idx + 1}/{len(batches)}: goal {goal_idx}, " f"{cfg.num_envs} episodes")
@@ -634,19 +571,16 @@ def main(cfg):
                     total_reward += reward.sum()
                 goal = goal_fn(goal_idx)
             avg_reward += total_reward
-            if cfg.env.gym.id == "pusht":
-                avg_max_coverage += [info[i]["max_coverage"] for i in range(len(info))]
-                avg_final_coverage += [info[i]["final_coverage"] for i in range(len(info))]
-            elif cfg.env.gym.id in ["blockpush", "cube"]:
-                avg_max_coverage += [info[i]["moved"] for i in range(len(info))]
-                avg_final_coverage += [info[i]["entered"] for i in range(len(info))]
+            batch_progress, batch_success = episode_results(cfg.env.gym.id, info)
+            progress += batch_progress
+            success += batch_success
             completion_id_list += [info[i]["all_completions_ids"] for i in range(len(info))]
             videorecorder.save("eval_{}_{}.mp4".format(epoch, video_name))
         return (
             avg_reward / num_evals,
             completion_id_list,
-            avg_max_coverage,
-            avg_final_coverage,
+            progress,
+            success,
         )
 
     # Restore bookkeeping from snapshot when resuming, else start fresh.
@@ -740,7 +674,7 @@ def main(cfg):
         if (epoch + 1) % cfg.eval_on_env_freq == 0:
             set_inference_steps(cfg.get("rollout_inference_steps", 100))
             rollout_start = time.perf_counter()
-            avg_reward, completion_id_list, max_coverage, final_coverage = eval_on_env(
+            avg_reward, completion_id_list, progress, success = eval_on_env(
                 cfg,
                 videorecorder=video,
                 epoch=epoch,
@@ -754,20 +688,15 @@ def main(cfg):
             with open("{}/completion_idx_{}.json".format(save_path, epoch), "wb") as fp:
                 pickle.dump(completion_id_list, fp)
             metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=epoch_start_step, epoch=epoch)
-            metrics = rollout_metrics(cfg.env.gym.id, max_coverage, final_coverage)
+            metrics = rollout_metrics(cfg.env.gym.id, progress, success)
             if metrics is not None:
-                print("final coverage mean: ", sum(final_coverage) / len(final_coverage))
+                print("final coverage mean: ", sum(success) / len(success))
                 metrics_logger.log_scalars(rollout_scalars(metrics), step=epoch_start_step, epoch=epoch)
                 metrics_history.append(metrics)
 
             # Save the ckpt only when this eval beats all previous evals on the
             # env-specific metric used to judge performance.
-            if cfg.env.gym.id == "pusht":
-                current_eval_metric = metrics["final coverage mean"]
-            elif cfg.env.gym.id in ["blockpush", "cube"]:
-                current_eval_metric = metrics["entered mean"]
-            else:  # libero_goal
-                current_eval_metric = avg_reward
+            current_eval_metric = eval_score(cfg.env.gym.id, metrics, avg_reward)
             if current_eval_metric > best_eval_metric:
                 print(
                     f"Eval metric {current_eval_metric} > prev best {best_eval_metric}, "
@@ -957,7 +886,7 @@ def main(cfg):
     model.eval()
     set_inference_steps(cfg.get("final_inference_steps", 100))
     final_eval_start = time.perf_counter()
-    avg_reward, completion_id_list, max_coverage, final_coverage = eval_on_env(
+    avg_reward, completion_id_list, progress, success = eval_on_env(
         cfg,
         num_evals=cfg.num_final_evals,
         videorecorder=video,
@@ -981,19 +910,14 @@ def main(cfg):
     save_model("final", force=True)
     reward_history.append(avg_reward)
     metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs)
-    metrics = rollout_metrics(cfg.env.gym.id, max_coverage, final_coverage)
+    metrics = rollout_metrics(cfg.env.gym.id, progress, success)
     if metrics is not None:
         metrics_logger.log_scalars(rollout_scalars(metrics), step=cfg.epochs * steps_per_epoch, epoch=cfg.epochs)
         metrics_history.append(metrics)
 
     with open("{}/completion_idx_final.json".format(save_path), "wb") as fp:
         pickle.dump(completion_id_list, fp)
-    if cfg.env.gym.id == "pusht":
-        final_eval_on_env = max([x["final coverage mean"] for x in metrics_history])
-    elif cfg.env.gym.id == "blockpush" or cfg.env.gym.id == "cube":
-        final_eval_on_env = max([x["entered mean"] for x in metrics_history])
-    else:  # libero_goal and anything else without a coverage-style metric
-        final_eval_on_env = max(reward_history)
+    final_eval_on_env = best_score(cfg.env.gym.id, metrics_history, reward_history)
     metrics_logger.log_scalars(
         {"rollout/best_final_eval": final_eval_on_env},
         step=cfg.epochs * steps_per_epoch,

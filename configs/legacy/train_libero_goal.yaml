@@ -44,6 +44,7 @@ optim:
   betas: [0.9, 0.999]
 
 env:
+  num_tasks: 10
   gym:
     _target_: envs.libero.libero_env.LiberoEnv
     id: libero_goal

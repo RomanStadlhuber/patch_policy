@@ -4,6 +4,7 @@ env:
   gym:
     _target_: envs.libero.libero_env.LiberoEnv
     id: libero_goal
+  num_tasks: 10                   # rollouts are split by task, one goal image each
 dataset:
   _target_: datasets.libero.LiberoGoalDataset
   data_directory: ${env_vars.dataset_root}/libero_dataset
