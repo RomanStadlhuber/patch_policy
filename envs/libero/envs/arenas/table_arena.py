@@ -41,11 +41,7 @@ class TableArena(Arena):
         self.table_half_size = self.table_full_size / 2
         self.table_friction = table_friction
         self.table_offset = table_offset
-        self.center_pos = (
-            self.bottom_pos
-            + np.array([0, 0, -self.table_half_size[2]])
-            + self.table_offset
-        )
+        self.center_pos = self.bottom_pos + np.array([0, 0, -self.table_half_size[2]]) + self.table_offset
 
         self.table_body = self.worldbody.find("./body[@name='table']")
         self.table_collision = self.table_body.find("./geom[@name='table_collision']")
@@ -63,18 +59,12 @@ class TableArena(Arena):
         self.configure_location()
         texplane = self.asset.find("./texture[@name='texplane']")
         plane_file = texplane.get("file")
-        plane_file = "/".join(
-            plane_file.split("/")[:-1]
-            + [get_texture_filename(type="floor", style=floor_style)]
-        )
+        plane_file = "/".join(plane_file.split("/")[:-1] + [get_texture_filename(type="floor", style=floor_style)])
         texplane.set("file", plane_file)
 
         texwall = self.asset.find("./texture[@name='tex-wall']")
         wall_file = texwall.get("file")
-        wall_file = "/".join(
-            wall_file.split("/")[:-1]
-            + [get_texture_filename(type="wall", style=wall_style)]
-        )
+        wall_file = "/".join(wall_file.split("/")[:-1] + [get_texture_filename(type="wall", style=wall_style)])
         texwall.set("file", wall_file)
 
     def configure_location(self):
@@ -87,9 +77,7 @@ class TableArena(Arena):
         self.table_visual.set("size", array_to_string(self.table_half_size))
         # self.table_visual.set("rgba", array_to_string([0, 0, 0, 0]))
 
-        self.table_top.set(
-            "pos", array_to_string(np.array([0, 0, self.table_half_size[2]]))
-        )
+        self.table_top.set("pos", array_to_string(np.array([0, 0, self.table_half_size[2]])))
 
         # If we're not using legs, set their size to 0
         if not self.has_legs:

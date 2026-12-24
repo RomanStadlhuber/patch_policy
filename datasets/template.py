@@ -6,12 +6,11 @@ this interface alone.
 """
 
 from pathlib import Path
-from typing import Collection, Optional, Sequence
+from collections.abc import Collection, Sequence
 
-import torch
 from torch.utils.data import TensorDataset
 
-from datasets.core import TrajectoryDataset, frames_for
+from datasets.core import TrajectoryDataset, frames_for  # noqa: F401 (get_frames needs it)
 from datasets.types import Sample, StreamFrames
 
 
@@ -27,7 +26,7 @@ class YourTrajectoryDataset(TensorDataset, TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         """Return the requested timesteps of episode `idx`.

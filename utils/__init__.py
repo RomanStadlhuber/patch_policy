@@ -9,7 +9,7 @@ from . import inference
 import torch.utils.data
 from pathlib import Path
 from hydra.types import RunMode
-from typing import Callable, Dict
+from collections.abc import Callable
 from prettytable import PrettyTable
 from collections import OrderedDict
 from torch.utils.data import random_split
@@ -29,10 +29,10 @@ def count_parameters(model):
     return total_params, table
 
 
-def get_split_idx(l, seed, train_fraction=0.95):
+def get_split_idx(length, seed, train_fraction=0.95):
     rng = torch.Generator().manual_seed(seed)
-    idx = torch.randperm(l, generator=rng).tolist()
-    l_train = int(l * train_fraction)
+    idx = torch.randperm(length, generator=rng).tolist()
+    l_train = int(length * train_fraction)
     return idx[:l_train], idx[l_train:]
 
 
@@ -122,8 +122,7 @@ class TrainWithLogger:
             iterator_log_name = f"{log_key[0]}{name_key[0]}".upper()
             iterator_log_component[iterator_log_name] = to_log
         postfix = ",".join(
-            "{}:{:.2e}".format(key, iterator_log_component[key])
-            for key in iterator_log_component.keys()
+            "{}:{:.2e}".format(key, iterator_log_component[key]) for key in iterator_log_component.keys()
         )
         if iterator is not None:
             iterator.set_postfix_str(postfix)
@@ -150,13 +149,11 @@ def split_datasets(dataset, train_fraction=0.95, random_seed=42):
         int(train_fraction * dataset_length),
         dataset_length - int(train_fraction * dataset_length),
     ]
-    train_set, val_set = random_split(
-        dataset, lengths, generator=torch.Generator().manual_seed(random_seed)
-    )
+    train_set, val_set = random_split(dataset, lengths, generator=torch.Generator().manual_seed(random_seed))
     return train_set, val_set
 
 
-def reduce_dict(f: Callable, d: Dict):
+def reduce_dict(f: Callable, d: dict):
     return {k: reduce_dict(f, v) if isinstance(v, dict) else f(v) for k, v in d.items()}
 
 

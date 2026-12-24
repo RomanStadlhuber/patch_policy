@@ -1,7 +1,7 @@
-'''
+"""
 Adapted from OGBench
 https://github.com/seohongpark/ogbench/blob/master/ogbench/manipspace/controllers/diff_ik.py
-'''
+"""
 
 import mujoco
 import numpy as np

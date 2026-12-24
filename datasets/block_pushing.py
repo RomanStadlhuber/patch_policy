@@ -3,9 +3,8 @@ import torch
 import einops
 import numpy as np
 from pathlib import Path
-from typing import Optional
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Collection, Sequence
+from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
@@ -15,10 +14,10 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
         self,
         data_directory: os.PathLike,
         onehot_goals=False,
-        subset_fraction: Optional[float] = None,
+        subset_fraction: float | None = None,
         prefetch: bool = True,
-        view_idx: Optional[int] = None,
-    ):  
+        view_idx: int | None = None,
+    ):
         self.data_directory = Path(data_directory)
         self.states = np.load(self.data_directory / "multimodal_push_observations.npy")
         self.actions = np.load(self.data_directory / "multimodal_push_actions.npy")
@@ -63,7 +62,7 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         sample: Sample = {}
@@ -71,9 +70,7 @@ class PushMultiviewTrajectoryDataset(TrajectoryDataset):
             if self.prefetch:
                 obs = self.obses[idx][frames]
             else:
-                obs = torch.load(self.data_directory / "obs_multiview" / f"{idx:03d}.pth")[
-                    frames
-                ]
+                obs = torch.load(self.data_directory / "obs_multiview" / f"{idx:03d}.pth")[frames]
             obs = einops.rearrange(obs, "T V H W C -> T V C H W") / 255.0
             if self.view_idx is not None:
                 obs = obs[:, self.view_idx : self.view_idx + 1]

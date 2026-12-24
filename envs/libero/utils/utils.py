@@ -41,9 +41,7 @@ def postprocess_model_xml(xml_str, cameras_dict={}):
         old_path_split = old_path.split("/")
         if "robosuite" not in old_path_split:
             continue
-        ind = max(
-            loc for loc, val in enumerate(old_path_split) if val == "robosuite"
-        )  # last occurrence index
+        ind = max(loc for loc, val in enumerate(old_path_split) if val == "robosuite")  # last occurrence index
         new_path_split = path_split + old_path_split[ind + 1 :]
         new_path = "/".join(new_path_split)
         elem.set("file", new_path)
@@ -71,5 +69,5 @@ def reconstruct_image_output(img_array):
 
 
 def update_env_kwargs(env_kwargs, **kwargs):
-    for (k, v) in kwargs.items():
+    for k, v in kwargs.items():
         env_kwargs[k] = v

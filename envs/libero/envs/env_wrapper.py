@@ -42,9 +42,7 @@ class ControlEnv:
         renderer_config=None,
         **kwargs,
     ):
-        assert os.path.exists(
-            bddl_file_name
-        ), f"[error] {bddl_file_name} does not exist!"
+        assert os.path.exists(bddl_file_name), f"[error] {bddl_file_name} does not exist!"
 
         controller_configs = suite.load_controller_config(default_controller=controller)
 
@@ -200,25 +198,17 @@ class SegmentationRenderEnv(OffScreenRenderEnv):
             if instance_name not in ["Panda0", "RethinkMount0", "PandaGripper0"]:
                 self.segmentation_id_mapping[i] = instance_name
 
-        self.instance_to_id = {
-            v: k + 1 for k, v in self.segmentation_id_mapping.items()
-        }
+        self.instance_to_id = {v: k + 1 for k, v in self.segmentation_id_mapping.items()}
         return obs
 
     def get_segmentation_instances(self, segmentation_image):
         # get all instances' segmentation separately
         seg_img_dict = {}
-        segmentation_image[segmentation_image > self.segmentation_robot_id] = (
-            self.segmentation_robot_id + 1
-        )
-        seg_img_dict["robot"] = segmentation_image * (
-            segmentation_image == self.segmentation_robot_id + 1
-        )
+        segmentation_image[segmentation_image > self.segmentation_robot_id] = self.segmentation_robot_id + 1
+        seg_img_dict["robot"] = segmentation_image * (segmentation_image == self.segmentation_robot_id + 1)
 
         for seg_id, instance_name in self.segmentation_id_mapping.items():
-            seg_img_dict[instance_name] = segmentation_image * (
-                segmentation_image == seg_id + 1
-            )
+            seg_img_dict[instance_name] = segmentation_image * (segmentation_image == seg_id + 1)
         return seg_img_dict
 
     def get_segmentation_of_interest(self, segmentation_image):
@@ -251,10 +241,7 @@ class SegmentationRenderEnv(OffScreenRenderEnv):
             inds = np.arange(256)
             rstate.shuffle(inds)
             seg_img = (
-                np.array(255.0 * cm.rainbow(inds[seg_im], 10))
-                .astype(np.uint8)[..., :3]
-                .astype(np.uint8)
-                .squeeze(-2)
+                np.array(255.0 * cm.rainbow(inds[seg_im], 10)).astype(np.uint8)[..., :3].astype(np.uint8).squeeze(-2)
             )
             print(seg_img.shape)
             cv2.imshow("Seg Image", seg_img[::-1])

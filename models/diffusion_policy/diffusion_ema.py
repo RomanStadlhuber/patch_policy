@@ -47,12 +47,8 @@ class EMAModel(nn.Module):
         self.decay.fill_(decay)
 
         copy_dst, copy_src, avg_dst, avg_src = [], [], [], []
-        for module, ema_module in zip(
-            new_model.modules(), self.averaged_model.modules()
-        ):
-            for param, ema_param in zip(
-                module.parameters(recurse=False), ema_module.parameters(recurse=False)
-            ):
+        for module, ema_module in zip(new_model.modules(), self.averaged_model.modules()):
+            for param, ema_param in zip(module.parameters(recurse=False), ema_module.parameters(recurse=False)):
                 if isinstance(module, _BatchNorm) or not param.requires_grad:
                     copy_dst.append(ema_param)
                     copy_src.append(param.data.to(dtype=ema_param.dtype))

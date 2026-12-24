@@ -23,9 +23,7 @@ class HopeBaseObject(MujocoXMLObject):
             obj_type="all",
             duplicate_collision_geoms=False,
         )
-        self.category_name = "_".join(
-            re.sub(r"([A-Z])", r" \1", self.__class__.__name__).split()
-        ).lower()
+        self.category_name = "_".join(re.sub(r"([A-Z])", r" \1", self.__class__.__name__).split()).lower()
         self.rotation = (np.pi / 2, np.pi / 2)
         self.rotation_axis = "x"
 

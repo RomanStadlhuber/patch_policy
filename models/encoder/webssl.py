@@ -1,5 +1,4 @@
 import torch
-import einops
 import torch.nn as nn
 from transformers import AutoImageProcessor, Dinov2Model
 
@@ -15,7 +14,7 @@ class WebSSLEncoder(nn.Module):
 
         self.feature_key = feature_key
         self.emb_dim = self.base_model.config.hidden_size
-        self.output_dim = self.emb_dim # for compatibility
+        self.output_dim = self.emb_dim  # for compatibility
         if feature_key == "x_norm_patchtokens":
             self.latent_ndim = 2
         elif feature_key == "x_norm_clstoken":
@@ -27,7 +26,7 @@ class WebSSLEncoder(nn.Module):
 
         self.postprocess = postprocess
         if postprocess is not None:
-            if postprocess == 'avg_pool':
+            if postprocess == "avg_pool":
                 self.latent_ndim = 1
 
     def forward(self, x):
@@ -45,12 +44,11 @@ class WebSSLEncoder(nn.Module):
         x = x.reshape(prod_prefix, c, h, w)
 
         inputs = self.processor(images=x, return_tensors="pt")
-        
+
         device = next(self.base_model.parameters()).device
         target_dtype = next(self.base_model.parameters()).dtype
         inputs = {
-            k: v.to(device=device, dtype=target_dtype) if isinstance(v, torch.Tensor) else v
-            for k, v in inputs.items()
+            k: v.to(device=device, dtype=target_dtype) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()
         }
 
         outputs = self.base_model(**inputs)
@@ -58,12 +56,12 @@ class WebSSLEncoder(nn.Module):
             emb = outputs.last_hidden_state[:, 0, :]  # CLS token
         elif self.feature_key == "x_norm_patchtokens":
             emb = outputs.last_hidden_state[:, 1:, :]  # Patch tokens (skip 4 register tokens)
-        
+
         emb = emb.reshape(*prefix_shape, *emb.shape[1:])
 
-        if self.postprocess == 'avg_pool':
-            emb = torch.mean(emb, dim=-2) # (...prefix, e)
+        if self.postprocess == "avg_pool":
+            emb = torch.mean(emb, dim=-2)  # (...prefix, e)
 
         if self.latent_ndim == 1:
-            emb = emb.unsqueeze(len(prefix_shape)) # dummy patch dim, b v 1 e
+            emb = emb.unsqueeze(len(prefix_shape))  # dummy patch dim, b v 1 e
         return emb

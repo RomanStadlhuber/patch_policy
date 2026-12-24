@@ -6,33 +6,16 @@ from . import benchmark
 from . import get_libero_path
 from .envs.env_wrapper import OffScreenRenderEnv
 
-
 GOAL_PREDICATES = {
-    "open_the_middle_drawer_of_the_cabinet": [
-        ["open", "wooden_cabinet_1_middle_region"]
-    ],
-    "open_the_top_drawer_and_put_the_bowl_inside": [
-        ["in", "akita_black_bowl_1", "wooden_cabinet_1_top_region"]
-    ],
-    "push_the_plate_to_the_front_of_the_stove": [
-        ["on", "plate_1", "main_table_stove_front_region"]
-    ],
+    "open_the_middle_drawer_of_the_cabinet": [["open", "wooden_cabinet_1_middle_region"]],
+    "open_the_top_drawer_and_put_the_bowl_inside": [["in", "akita_black_bowl_1", "wooden_cabinet_1_top_region"]],
+    "push_the_plate_to_the_front_of_the_stove": [["on", "plate_1", "main_table_stove_front_region"]],
     "put_the_bowl_on_the_plate": [["on", "akita_black_bowl_1", "plate_1"]],
-    "put_the_bowl_on_the_stove": [
-        ["on", "akita_black_bowl_1", "flat_stove_1_cook_region"]
-    ],
-    "put_the_bowl_on_top_of_the_cabinet": [
-        ["on", "akita_black_bowl_1", "wooden_cabinet_1_top_side"]
-    ],
-    "put_the_cream_cheese_in_the_bowl": [
-        ["on", "cream_cheese_1", "akita_black_bowl_1"]
-    ],
-    "put_the_wine_bottle_on_the_rack": [
-        ["on", "wine_bottle_1", "wine_rack_1_top_region"]
-    ],
-    "put_the_wine_bottle_on_top_of_the_cabinet": [
-        ["on", "wine_bottle_1", "wooden_cabinet_1_top_side"]
-    ],
+    "put_the_bowl_on_the_stove": [["on", "akita_black_bowl_1", "flat_stove_1_cook_region"]],
+    "put_the_bowl_on_top_of_the_cabinet": [["on", "akita_black_bowl_1", "wooden_cabinet_1_top_side"]],
+    "put_the_cream_cheese_in_the_bowl": [["on", "cream_cheese_1", "akita_black_bowl_1"]],
+    "put_the_wine_bottle_on_the_rack": [["on", "wine_bottle_1", "wine_rack_1_top_region"]],
+    "put_the_wine_bottle_on_top_of_the_cabinet": [["on", "wine_bottle_1", "wooden_cabinet_1_top_side"]],
     "turn_on_the_stove": [["turnon", "flat_stove_1"]],
 }
 IMAGE_SIZE = 224
@@ -45,14 +28,10 @@ class LiberoEnv(gym.Env):
 
     metadata = {"render_modes": ["rgb_array"]}
 
-    def __init__(
-        self, task_suite_name="libero_goal", image_size=IMAGE_SIZE, id="libero_goal", view_idx=None
-    ):
+    def __init__(self, task_suite_name="libero_goal", image_size=IMAGE_SIZE, id="libero_goal", view_idx=None):
         self.action_space = gym.spaces.Box(low=-1, high=1, shape=(7,), dtype=np.float32)
         self.image_size = image_size
-        self.observation_space = gym.spaces.Box(
-            low=0, high=1, shape=(2, 3, image_size, image_size), dtype=np.float32
-        )
+        self.observation_space = gym.spaces.Box(low=0, high=1, shape=(2, 3, image_size, image_size), dtype=np.float32)
         self.task_names = list(GOAL_PREDICATES.keys())
         self.benchmark_dict = benchmark.get_benchmark_dict()
         self.task_suite = self.benchmark_dict[task_suite_name]()
@@ -122,9 +101,7 @@ class LiberoEnv(gym.Env):
         if flip:
             obs["agentview_image"] = obs["agentview_image"][::-1]
             obs["robot0_eye_in_hand_image"] = obs["robot0_eye_in_hand_image"][::-1]
-        obs = np.stack(
-            [obs["agentview_image"], obs["robot0_eye_in_hand_image"]], axis=0
-        ) 
+        obs = np.stack([obs["agentview_image"], obs["robot0_eye_in_hand_image"]], axis=0)
         if self.view_idx is not None:
             obs = obs[self.view_idx : self.view_idx + 1]
 
@@ -135,9 +112,7 @@ class LiberoEnv(gym.Env):
     def _get_task_bddl_file(self, task_name):
         task_id = self.task_suite.get_task_names().index(task_name)
         task = self.task_suite.get_task(task_id)
-        task_bddl_file = os.path.join(
-            get_libero_path("bddl_files"), task.problem_folder, task.bddl_file
-        )
+        task_bddl_file = os.path.join(get_libero_path("bddl_files"), task.problem_folder, task.bddl_file)
         return task_bddl_file
 
     def get_rewards(self):

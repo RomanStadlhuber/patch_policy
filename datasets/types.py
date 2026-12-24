@@ -5,12 +5,8 @@ These are hints, not validators. They exist so a reader can tell what a
 dataset classes and the slicer.
 """
 
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence
-
-try:  # TypedDict moved into typing in 3.8, but keep the fallback explicit
-    from typing import TypedDict
-except ImportError:  # pragma: no cover
-    from typing_extensions import TypedDict
+from typing import NamedTuple, TypedDict
+from collections.abc import Mapping, Sequence
 
 import torch
 
@@ -60,7 +56,7 @@ class StreamEntry(TypedDict):
     storage: str
     indexing: str
     dtype: str
-    shape: List[int]
+    shape: list[int]
 
 
 class EncoderRef(TypedDict):
@@ -79,4 +75,4 @@ class Manifest(TypedDict):
     dataset: str
     num_episodes: int
     num_frames: int
-    streams: Dict[str, StreamEntry]
+    streams: dict[str, StreamEntry]

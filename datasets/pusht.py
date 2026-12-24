@@ -2,9 +2,8 @@ import torch
 import einops
 import pickle
 from pathlib import Path
-from typing import Optional
 from datasets.core import TrajectoryDataset, frames_for
-from typing import Collection, Sequence
+from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 
@@ -13,7 +12,7 @@ class PushTDataset(TrajectoryDataset):
     def __init__(
         self,
         data_directory,
-        subset_fraction: Optional[float] = None,
+        subset_fraction: float | None = None,
         relative=False,
         prefetch: bool = True,
     ):
@@ -63,7 +62,7 @@ class PushTDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         sample: Sample = {}

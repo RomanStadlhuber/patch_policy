@@ -8,7 +8,8 @@ import numpy as np
 from pathlib import Path
 from torch import default_generator, randperm
 from torch.utils.data import Dataset, Subset
-from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Callable, Collection, Sequence
 
 from datasets.streams import StreamStore, StreamWriter
 from datasets.types import EncoderRef, Sample, StreamFrames
@@ -54,7 +55,7 @@ class TrajectoryDataset(Dataset, abc.ABC):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         """
@@ -69,9 +70,7 @@ class TrajectoryDataset(Dataset, abc.ABC):
         raise NotImplementedError
 
 
-def frames_for(
-    name: str, frames: Sequence[int], stream_frames: Optional[StreamFrames]
-) -> Sequence[int]:
+def frames_for(name: str, frames: Sequence[int], stream_frames: StreamFrames | None) -> Sequence[int]:
     """The frames stream `name` reads: its own list if it has one, else `frames`."""
     if stream_frames is None:
         return frames
@@ -100,7 +99,7 @@ class TrajectorySubset(TrajectoryDataset, Subset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         return self.dataset.get_frames(self.indices[idx], frames, stream_frames, skip)
@@ -144,9 +143,9 @@ class TrajectorySlicerDataset(Dataset):
         vqbet_get_future_action_chunk: bool = True,
         future_conditional: bool = False,
         min_future_sep: int = 0,
-        future_seq_len: Optional[int] = None,
+        future_seq_len: int | None = None,
         only_sample_tail: bool = False,
-        transform: Optional[Callable] = None,
+        transform: Callable | None = None,
         use_image_goal: bool = False,
         pad_seq_length: bool = True,  # pad actions at end to ensure fixed length
     ):
@@ -177,25 +176,15 @@ class TrajectorySlicerDataset(Dataset):
 
             if self.pad_seq_length:
                 if T - self.window >= 0:
-                    self.slices += [
-                        (i, start, start + self.window)
-                        for start in range(T - self.window + 1)
-                    ]
+                    self.slices += [(i, start, start + self.window) for start in range(T - self.window + 1)]
             else:
                 if T - min_window_required < 0:
-                    print(
-                        f"Ignored short sequence #{i}: len={T}, window={min_window_required}"
-                    )
+                    print(f"Ignored short sequence #{i}: len={T}, window={min_window_required}")
                 else:
-                    self.slices += [
-                        (i, start, start + self.window)
-                        for start in range(T - min_window_required + 1)
-                    ]
+                    self.slices += [(i, start, start + self.window) for start in range(T - min_window_required + 1)]
 
         if (not self.pad_seq_length) and (min_seq_length < min_window_required):
-            print(
-                f"Ignored short sequences. To include all, set window <= {min_seq_length}."
-            )
+            print(f"Ignored short sequences. To include all, set window <= {min_seq_length}.")
 
     def get_seq_length(self, idx: int) -> int:
         if self.future_conditional:
@@ -206,7 +195,7 @@ class TrajectorySlicerDataset(Dataset):
     def __len__(self):
         return len(self.slices)
 
-    def window_frames(self, idx: int) -> Tuple[int, np.ndarray]:
+    def window_frames(self, idx: int) -> tuple[int, np.ndarray]:
         """Episode of slice `idx`, and the `window` frames of its observations.
 
         The first slices of an episode are shorter than the window: their first
@@ -244,15 +233,11 @@ class TrajectorySlicerDataset(Dataset):
         # the first slices of an episode are shorter than the window: repeat
         # their first frame to fill it
         if idx_end - idx_start < self.window:
-            act = utils.inference.repeat_start_to_length(
-                act, self.window + self.action_window - 1, dim=0
-            )
+            act = utils.inference.repeat_start_to_length(act, self.window + self.action_window - 1, dim=0)
             for name, value in sample.items():
                 if name == "action":
                     continue
-                values[name] = utils.inference.repeat_start_to_length(
-                    value, self.window, dim=0
-                )
+                values[name] = utils.inference.repeat_start_to_length(value, self.window, dim=0)
         else:
             for name, value in sample.items():
                 if name == "action":
@@ -270,8 +255,7 @@ class TrajectorySlicerDataset(Dataset):
                 act = utils.inference.repeat_end_to_length(act, expected_len, dim=0)
             else:
                 raise ValueError(
-                    f"Action chunk too short: {act.shape[0]} < {expected_len}, "
-                    f"but pad_seq_length is False"
+                    f"Action chunk too short: {act.shape[0]} < {expected_len}, " f"but pad_seq_length is False"
                 )
         values["action"] = act
 
@@ -310,7 +294,7 @@ class TrajectoryEmbeddingDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         return {
@@ -359,7 +343,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
         cache_key: str,
         dtype: Any = np.float16,
         embed_goal: bool = False,
-        encoder: Optional[EncoderRef] = None,
+        encoder: EncoderRef | None = None,
         dataset_name: str = "",
     ):
         self.dtype = np.dtype(dtype)
@@ -379,11 +363,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
         expected = [dataset.get_seq_length(i) for i in range(len(dataset))]
         if self.seq_lengths != expected:
             first = next(
-                (
-                    i
-                    for i, (a, b) in enumerate(zip(self.seq_lengths, expected))
-                    if a != b
-                ),
+                (i for i, (a, b) in enumerate(zip(self.seq_lengths, expected)) if a != b),
                 min(len(self.seq_lengths), len(expected)),
             )
             cached = self.seq_lengths[first] if first < len(self.seq_lengths) else None
@@ -424,9 +404,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
             for i in utils.inference.tqdm(range(len(dataset)), total=len(dataset)):
                 sample = dataset[i]
                 obs_enc = model(sample["obs"].to(model_device)).detach()
-                writer.append(
-                    "obs", obs_enc.to("cpu", dtype=torch.float32).numpy()
-                )
+                writer.append("obs", obs_enc.to("cpu", dtype=torch.float32).numpy())
                 if embed_goal:
                     if goal_once:
                         # constant per episode: embed one frame, write one row
@@ -434,9 +412,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
                     else:
                         goal = sample["goal"]
                     goal_enc = model(goal.to(model_device)).detach()
-                    writer.append(
-                        "goal", goal_enc.to("cpu", dtype=torch.float32).numpy()
-                    )
+                    writer.append("goal", goal_enc.to("cpu", dtype=torch.float32).numpy())
         writer.finalize(seq_lengths, offsets)
 
     def get_seq_length(self, idx: int) -> int:
@@ -446,7 +422,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
         self,
         idx: int,
         frames: Sequence[int],
-        stream_frames: Optional[StreamFrames] = None,
+        stream_frames: StreamFrames | None = None,
         skip: Collection[str] = (),
     ) -> Sample:
         length = self.seq_lengths[idx]
@@ -466,10 +442,7 @@ class FileEmbeddingDataset(TrajectoryDataset):
         rest = self.dataset.get_frames(
             idx,
             local(frames).tolist(),
-            {
-                name: local(stream_list).tolist()
-                for name, stream_list in (stream_frames or {}).items()
-            },
+            {name: local(stream_list).tolist() for name, stream_list in (stream_frames or {}).items()},
             skip=set(self.store.specs) | set(skip),
         )
         return {**cached, **rest}
@@ -490,8 +463,8 @@ def embedding_cache_key(*parts: Any) -> str:
 def random_split_traj(
     dataset: TrajectoryDataset,
     lengths: Sequence[int],
-    generator: Optional[torch.Generator] = default_generator,
-) -> List[TrajectorySubset]:
+    generator: torch.Generator | None = default_generator,
+) -> list[TrajectorySubset]:
     """
     (Modified from torch.utils.data.dataset.random_split)
 
@@ -507,9 +480,7 @@ def random_split_traj(
     """
     # Cannot verify that dataset is Sized
     if sum(lengths) != len(dataset):  # type: ignore[arg-type]
-        raise ValueError(
-            "Sum of input lengths does not equal the length of the input dataset!"
-        )
+        raise ValueError("Sum of input lengths does not equal the length of the input dataset!")
 
     indices = randperm(sum(lengths), generator=generator).tolist()
     return [
@@ -524,7 +495,5 @@ def split_traj_datasets(dataset, train_fraction=0.95, random_seed=42):
         int(train_fraction * dataset_length),
         dataset_length - int(train_fraction * dataset_length),
     ]
-    train_set, val_set = random_split_traj(
-        dataset, lengths, generator=torch.Generator().manual_seed(random_seed)
-    )
+    train_set, val_set = random_split_traj(dataset, lengths, generator=torch.Generator().manual_seed(random_seed))
     return train_set, val_set

@@ -1,8 +1,6 @@
 import torch
 import torchvision
 import torch.nn as nn
-import torch.nn.functional as F
-from typing import Optional
 
 
 class resnet18(nn.Module):
@@ -18,9 +16,7 @@ class resnet18(nn.Module):
         self.resnet = nn.Sequential(*list(resnet.children())[:-1])
         self.flatten = nn.Flatten()
         self.pretrained = pretrained
-        self.normalize = torchvision.transforms.Normalize(
-            mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
-        )
+        self.normalize = torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
         self.unit_norm = unit_norm
 
     def forward(self, x):
@@ -43,4 +39,3 @@ class resnet18(nn.Module):
         # add a patch dim
         out = out.unsqueeze(-2)
         return out
-

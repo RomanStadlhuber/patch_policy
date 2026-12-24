@@ -20,7 +20,8 @@ existing files changes.
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 import numpy as np
 import torch
@@ -53,29 +54,24 @@ class StreamStore:
             self.manifest: Manifest = json.load(fh)
         if self.manifest["version"] != MANIFEST_VERSION:
             raise ValueError(
-                f"{self.root/MANIFEST_NAME}: version {self.manifest['version']}, "
-                f"expected {MANIFEST_VERSION}"
+                f"{self.root/MANIFEST_NAME}: version {self.manifest['version']}, " f"expected {MANIFEST_VERSION}"
             )
-        self.specs: Dict[str, StreamSpec] = {
-            name: _spec(name, entry)
-            for name, entry in self.manifest["streams"].items()
+        self.specs: dict[str, StreamSpec] = {
+            name: _spec(name, entry) for name, entry in self.manifest["streams"].items()
         }
 
         index = torch.load(self.root / INDEX_NAME, weights_only=False)
-        self.offsets: List[int] = index["offsets"]
-        self.seq_lengths: List[int] = index["seq_lengths"]
+        self.offsets: list[int] = index["offsets"]
+        self.seq_lengths: list[int] = index["seq_lengths"]
 
         # entries that are not on disk come from older caches and are ignored
-        self.specs = {
-            name: spec for name, spec in self.specs.items() if spec.storage == "disk"
-        }
-        self._strides: Dict[str, int] = {
-            name: int(np.prod(spec.shape)) * np.dtype(spec.dtype).itemsize
-            for name, spec in self.specs.items()
+        self.specs = {name: spec for name, spec in self.specs.items() if spec.storage == "disk"}
+        self._strides: dict[str, int] = {
+            name: int(np.prod(spec.shape)) * np.dtype(spec.dtype).itemsize for name, spec in self.specs.items()
         }
         # descriptors are per process: dataloader workers are forked
-        self._fds: Dict[str, int] = {}
-        self._fd_pid: Optional[int] = None
+        self._fds: dict[str, int] = {}
+        self._fd_pid: int | None = None
 
     @staticmethod
     def exists(root: "os.PathLike") -> bool:
@@ -116,9 +112,7 @@ class StreamStore:
             end = start + 1
             while end < len(rows) and rows[end] == rows[end - 1] + 1:
                 end += 1
-            self._read_bytes(
-                name, int(rows[start]) * stride, target[start * stride : end * stride]
-            )
+            self._read_bytes(name, int(rows[start]) * stride, target[start * stride : end * stride])
             start = end
 
     def _read_bytes(self, name: str, offset: int, target: memoryview) -> None:
@@ -145,9 +139,7 @@ class StreamStore:
         """Read `frames` of `episode` from one stream, however it is stored."""
         return self._read_disk(name, self._rows(name, episode, frames))
 
-    def read_into(
-        self, name: str, episode: int, frames: np.ndarray, out: np.ndarray
-    ) -> None:
+    def read_into(self, name: str, episode: int, frames: np.ndarray, out: np.ndarray) -> None:
         """Like `read`, but into the memory of `out` instead of a new tensor."""
         self._read_disk_into(name, self._rows(name, episode, frames), out)
 
@@ -170,12 +162,10 @@ class StreamWriter:
         self.root.mkdir(parents=True, exist_ok=True)
         self.encoder = encoder
         self.dataset_name = dataset_name
-        self.entries: Dict[str, StreamEntry] = {}
-        self._handles: Dict[str, Any] = {}
+        self.entries: dict[str, StreamEntry] = {}
+        self._handles: dict[str, Any] = {}
 
-    def disk_stream(
-        self, name: str, role: str, dtype: str, indexing: str = "frame"
-    ) -> None:
+    def disk_stream(self, name: str, role: str, dtype: str, indexing: str = "frame") -> None:
         """Open a stream written by appending arrays in row order."""
         file = f"{name}.dat"
         self._handles[name] = open(self.root / file, "wb")

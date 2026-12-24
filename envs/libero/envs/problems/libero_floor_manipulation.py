@@ -16,9 +16,7 @@ class Libero_Floor_Manipulation(BDDLBaseDomain):
         self.floor_offset = (0, 0, -0.035)
 
         self.z_offset = -0.025
-        kwargs.update(
-            {"robots": [f"OnTheGround{robot_name}" for robot_name in kwargs["robots"]]}
-        )
+        kwargs.update({"robots": [f"OnTheGround{robot_name}" for robot_name in kwargs["robots"]]})
         kwargs.update({"workspace_offset": self.floor_offset})
         kwargs.update({"arena_type": "floor"})
 
@@ -52,9 +50,7 @@ class Libero_Floor_Manipulation(BDDLBaseDomain):
         objects_dict = self.parsed_problem["objects"]
         for category_name in objects_dict.keys():
             for object_name in objects_dict[category_name]:
-                self.objects_dict[object_name] = get_object_fn(category_name)(
-                    name=object_name
-                )
+                self.objects_dict[object_name] = get_object_fn(category_name)(name=object_name)
 
     def _load_sites_in_arena(self, mujoco_arena):
         # Create site objects
@@ -154,9 +150,7 @@ class Libero_Floor_Manipulation(BDDLBaseDomain):
             # Checking unary logical predicates
             predicate_fn_name = state[0]
             object_name = state[1]
-            return eval_predicate_fn(
-                predicate_fn_name, self.object_states_dict[object_name]
-            )
+            return eval_predicate_fn(predicate_fn_name, self.object_states_dict[object_name])
 
     def _setup_references(self):
         super()._setup_references()
@@ -177,9 +171,7 @@ class Libero_Floor_Manipulation(BDDLBaseDomain):
                     (self.sim.model.site_rgba[vis_g_id][3] > 0) and not site_visible
                 ):
                     # We toggle the alpha value
-                    self.sim.model.site_rgba[vis_g_id][3] = (
-                        1 - self.sim.model.site_rgba[vis_g_id][3]
-                    )
+                    self.sim.model.site_rgba[vis_g_id][3] = 1 - self.sim.model.site_rgba[vis_g_id][3]
 
     def _setup_camera(self, mujoco_arena):
         mujoco_arena.set_camera(
@@ -194,9 +186,7 @@ class Libero_Floor_Manipulation(BDDLBaseDomain):
         )
 
         # For visualization purpose
-        mujoco_arena.set_camera(
-            camera_name="frontview", pos=[1.0, 0.0, 0.65], quat=[0.56, 0.43, 0.43, 0.56]
-        )
+        mujoco_arena.set_camera(camera_name="frontview", pos=[1.0, 0.0, 0.65], quat=[0.56, 0.43, 0.43, 0.56])
         mujoco_arena.set_camera(
             camera_name="galleryview",
             pos=[2.844547668904445, 2.1279684793440667, 3.128616846013882],

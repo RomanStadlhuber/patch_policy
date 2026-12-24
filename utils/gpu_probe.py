@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import List, Optional, TextIO
+from typing import TextIO
 
 import numpy as np
 
@@ -36,20 +36,20 @@ class GpuProbe:
         self,
         interval_ms: int = 100,
         gpu_index: int = 0,
-        report_s: Optional[float] = None,
-        stream: Optional[TextIO] = None,
+        report_s: float | None = None,
+        stream: TextIO | None = None,
     ) -> None:
         self.interval_ms = interval_ms
         self.gpu_index = gpu_index
         self.report_s = report_s
         self.stream = stream if stream is not None else sys.stdout
 
-        self.timestamps: List[float] = []
-        self.memory_mib: List[int] = []
-        self.utilization: List[int] = []
+        self.timestamps: list[float] = []
+        self.memory_mib: list[int] = []
+        self.utilization: list[int] = []
 
-        self._proc: Optional[subprocess.Popen] = None
-        self._thread: Optional[threading.Thread] = None
+        self._proc: subprocess.Popen | None = None
+        self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._started = 0.0
         self._window_start = 0
@@ -164,14 +164,10 @@ def main() -> None:
     parser.add_argument("--report-s", type=float, default=1.0)
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--out", type=str, default=None, help="write samples to .npz")
-    parser.add_argument(
-        "--duration-s", type=float, default=None, help="stop after this long"
-    )
+    parser.add_argument("--duration-s", type=float, default=None, help="stop after this long")
     args = parser.parse_args()
 
-    probe = GpuProbe(
-        interval_ms=args.interval_ms, gpu_index=args.gpu, report_s=args.report_s
-    )
+    probe = GpuProbe(interval_ms=args.interval_ms, gpu_index=args.gpu, report_s=args.report_s)
     # a background job started from a non-interactive shell inherits SIGINT
     # ignored, so a launcher can only stop this with SIGTERM
     done = threading.Event()
