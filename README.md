@@ -155,8 +155,8 @@ Delete that folder and run again.
 1. Return it from `get_frames` in the dataset class.
 2. If it is an image stream, delete the old folder in `embedding_cache/`. The next run creates it again.
    Other streams need no new cache: the reader serves them.
-3. Make the policy use it: pass it to the model in the training loop, add it to the model's input,
-   and supply it during rollouts. Without this, it is stored but ignored.
+3. Make the policy use it: pass it to the model in `training/epoch.py`, add it to the model's input,
+   and supply it in `training/rollout.py`. Without this, it is stored but ignored.
 
 A cache is stale, and needs a new folder, when one of these changes: the encoder config, the dataset directory,
 `subset_fraction`, the embedding dtype, `use_image_goal`, or the export fingerprint (`export.yaml` and the size and
@@ -179,6 +179,21 @@ python train_policy.py env=blockpush
 python train_policy.py env=cube
 python train_policy.py env=libero_goal
 ```
+
+### Code layout
+
+`train_policy.py` shows the phases of a run in order. Their code is in `training/`:
+
+| File | Content |
+| ---- | ------- |
+| `training/build.py` | accelerator, wandb, encoder, policy and optimizer |
+| `training/data.py` | image embeddings, train and test split, data loaders |
+| `training/epoch.py` | test loss, training steps and LR schedule of one epoch |
+| `training/rollout.py` | rollouts in the simulators and their logs |
+| `training/checkpoint.py` | `model_<tag>.pt` and the resume snapshot `snapshot.pt` |
+| `training/env_rules.py` | everything that depends on the environment id: seeds, video names, metrics, score |
+
+To add an environment, write its simulator in `envs/`, its dataset class in `datasets/` (start from `template.py`), a `configs/env/<name>.yaml`, and its rules in `training/env_rules.py` (`RESULT_KEYS` for metrics, `env.num_tasks` in the config for tasks).
 
 ### Configs
 
