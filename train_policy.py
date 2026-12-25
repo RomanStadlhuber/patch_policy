@@ -30,6 +30,7 @@ from training.build import (
     init_wandb,
     make_accelerator,
     print_parameter_counts,
+    rollout_encoder,
     seed_everything,
 )
 from training.checkpoint import resume, save_model, save_snapshot
@@ -110,7 +111,8 @@ def main(cfg):
     metrics_logger.log_peak_vram(step=start_epoch * steps_per_epoch)
 
     # called with (epoch, num_evals, denoising steps)
-    rollouts = functools.partial(evaluate, cfg, accelerator, model, encoder, goal_fn, video)
+    fast_encoder = rollout_encoder(encoder, accelerator)
+    rollouts = functools.partial(evaluate, cfg, accelerator, model, fast_encoder, goal_fn, video)
 
     # ---------------------------------------------------------------- training
     for epoch in tqdm.trange(start_epoch, cfg.epochs):
