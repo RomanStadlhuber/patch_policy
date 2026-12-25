@@ -112,6 +112,15 @@ def build_encoder(cfg, accelerator):
     return encoder
 
 
+def rollout_encoder(encoder, accelerator):
+    """The encoder for the rollouts: its compiled version, if it has one.
+
+    Rollouts keep one input shape. The embedding of the dataset does not, so it uses `encoder`.
+    """
+    encoder_raw = accelerator.unwrap_model(encoder)
+    return encoder_raw.compiled() if hasattr(encoder_raw, "compiled") else encoder
+
+
 def build_model(cfg, dataset, accelerator):
     """Build or load the policy. Returns (model, optimizer)."""
     # save_model() writes the whole model as one pickled module, so a
