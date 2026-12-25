@@ -24,9 +24,10 @@ optim:
 # 5 simulators need less RAM and VRAM than 10. num_envs must divide the episodes
 # per task (num_env_evals / 10 tasks).
 num_envs: 5
-# fewer denoising steps make the rollouts during training faster.
-# The final evaluation keeps 100 steps.
-rollout_inference_steps: 10
+# two denoising steps at these timesteps reach the success rate of 10 even steps.
+# They are tuned for LIBERO Goal.
+rollout_inference_steps: [80, 20]
+final_inference_steps: [80, 20]
 
 # embeddings do not fit in RAM: keep them in a fp16 file cache, read by one thread
 embedding_cache: file

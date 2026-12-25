@@ -32,14 +32,16 @@ def make_goal_fn(cfg, dataset, encoder):
     return goals.__getitem__
 
 
-def evaluate(cfg, accelerator, model, encoder, goal_fn, video, epoch: int, num_evals: int, inference_steps: int):
+def evaluate(cfg, accelerator, model, encoder, goal_fn, video, epoch: int, num_evals: int, inference_steps):
     """Run `num_evals` episodes in the simulators.
 
+    inference_steps: number of denoising steps, or a list of timesteps.
     Returns (avg_reward, completion_ids, progress, success), the last three with one entry per episode.
     """
     if is_diffusion(cfg):
         # denoising steps for rollouts. Set on the model object in use, so it
-        # also applies to checkpoints loaded through load_path
+        # also applies to checkpoints loaded through load_path. This also gives
+        # the sampler the current EMA weights
         accelerator.unwrap_model(model).set_inference_steps(inference_steps)
 
     def env_fn():
