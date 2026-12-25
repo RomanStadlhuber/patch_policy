@@ -1,9 +1,11 @@
 from typing import Literal
 from collections.abc import Sequence
 import math
+import operator
 import torch
 import torch.nn as nn
 from diffusers.schedulers.scheduling_ddim import DDIMScheduler
+from .cached_sampler import CachedSampler
 from .diffusion_ema import EMAModel
 from utils.normalizer import LinearNormalizer
 import einops
@@ -648,7 +650,7 @@ class DiffusionPolicy(nn.Module):
         use_transform=None,
         n_patches: int = 1,
         num_train_timesteps: int = 100,
-        num_inference_steps: int = 100,
+        num_inference_steps: int | Sequence[int] = 100,
         ddim_eta: float = 0.0,
         timestep_spacing: Literal["leading", "trailing", "linspace"] = "trailing",
     ):
@@ -723,17 +725,50 @@ class DiffusionPolicy(nn.Module):
         )
         self.set_inference_steps(num_inference_steps)
 
-    def set_inference_steps(self, num_inference_steps: int) -> None:
-        """Set the denoising steps used to sample actions. Training is unchanged."""
-        num_inference_steps = int(num_inference_steps)
+    def set_inference_steps(self, inference_steps: int | Sequence[int]) -> None:
+        """Set the denoising steps used to sample actions. Training is unchanged.
+
+        inference_steps: a number of evenly spaced steps, or the list of timesteps itself, e.g. [80, 20].
+
+        Also call this after the EMA weights changed: the sampler works on a copy of them.
+        """
         num_train_timesteps = self.noise_scheduler.config.num_train_timesteps
-        if not 1 <= num_inference_steps <= num_train_timesteps:
-            raise ValueError(
-                f"num_inference_steps must be in [1, {num_train_timesteps}], " f"got {num_inference_steps}"
-            )
-        # sets the strided timesteps once, not per sampling call
-        self.noise_scheduler.set_timesteps(num_inference_steps)
-        self.num_inference_steps = num_inference_steps
+        if isinstance(inference_steps, Sequence):
+            timesteps = [operator.index(t) for t in inference_steps]
+            falling = all(t > t_next for t, t_next in zip(timesteps, timesteps[1:]))
+            if not timesteps or not falling or timesteps[0] >= num_train_timesteps or timesteps[-1] < 0:
+                raise ValueError(f"timesteps must fall strictly within [0, {num_train_timesteps - 1}], got {timesteps}")
+        else:
+            inference_steps = int(inference_steps)
+            if not 1 <= inference_steps <= num_train_timesteps:
+                raise ValueError(f"inference_steps must be in [1, {num_train_timesteps}], got {inference_steps}")
+            self.noise_scheduler.set_timesteps(inference_steps)
+            # a rounding error in diffusers appends a timestep of -1 for some numbers, e.g. 29
+            timesteps = [t for t in self.noise_scheduler.timesteps.tolist() if t >= 0]
+        self.inference_timesteps = timesteps
+        if getattr(self, "_sampler", None) is not None:
+            self._refresh_sampler()
+
+    def _refresh_sampler(self) -> None:
+        # checkpoints from before this attribute have their timesteps in the scheduler
+        timesteps = getattr(self, "inference_timesteps", None) or self.noise_scheduler.timesteps.tolist()
+        self._sampler.refresh(self.ema.averaged_model, self.noise_scheduler.alphas_cumprod, timesteps, self.ddim_eta)
+
+    def _get_sampler(self) -> CachedSampler:
+        """The sampler, built at the first call. Loaded checkpoints do not have one."""
+        device = self.noise_pred_net.device
+        sampler = getattr(self, "_sampler", None)
+        if sampler is None or sampler.self_mask.device != device:
+            on_gpu = device.type == "cuda"
+            dtype = torch.float16 if on_gpu else torch.float32
+            # in __dict__, so that it is not a submodule: it must stay out of state_dict()
+            self.__dict__["_sampler"] = CachedSampler(self.ema.averaged_model, dtype, compiled=on_gpu)
+            self._refresh_sampler()
+        return self._sampler
+
+    def __getstate__(self):
+        # the sampler holds compiled functions and copies of the weights: keep it out of checkpoints
+        return {name: value for name, value in self.__dict__.items() if name != "_sampler"}
 
     def forward(
         self,
@@ -846,15 +881,7 @@ class DiffusionPolicy(nn.Module):
         noisy_action = torch.randn(
             (B, self.pred_horizon, self.action_dim), device=device, dtype=next(self.noise_pred_net.parameters()).dtype
         )
-        naction = noisy_action
-
-        for k in self.noise_scheduler.timesteps:
-            noise_pred = self.ema_noise_pred_net(sample=naction, timestep=k, cond=obs_cond)
-            naction = self.noise_scheduler.step(
-                model_output=noise_pred, timestep=k, sample=naction, eta=self.ddim_eta
-            ).prev_sample
-
-        naction = naction.detach()
+        naction = self._get_sampler()(noisy_action, obs_cond)
         action_pred = self.unnormalize_data(naction)
         start = self.obs_horizon - 1
         end = start + self.action_horizon

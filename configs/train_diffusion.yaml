@@ -57,7 +57,8 @@ eval_on_env_freq: 10                # rollouts, every N epochs
 num_env_evals: 100                  # episodes per rollout evaluation
 num_final_evals: 100
 num_envs: 10                        # parallel simulators
-# denoising steps with DDIM. Training always uses num_train_timesteps.
+# denoising steps with DDIM: a number of evenly spaced steps, or a list of falling
+# timesteps, e.g. [80, 20]. Training always uses num_train_timesteps.
 rollout_inference_steps: 100        # rollouts during training
 final_inference_steps: 100          # final evaluation
 ddim_eta: 0.0                       # 0.0 samples deterministically
