@@ -30,14 +30,6 @@ def pose7_to_matrix(pose7: np.ndarray) -> np.ndarray:
     return X
 
 
-def matrix_to_pose7(X: np.ndarray) -> np.ndarray:
-    """(..., 4, 4) to (..., 7) xyz + quaternion (x, y, z, w), w >= 0."""
-    X = np.asarray(X, dtype=float)
-    quat = Rotation.from_matrix(X[..., :3, :3].reshape(-1, 3, 3)).as_quat()
-    quat *= np.where(quat[:, 3:] < 0.0, -1.0, 1.0)
-    return np.concatenate([X[..., :3, 3], quat.reshape(*X.shape[:-2], 4)], axis=-1)
-
-
 def rot6d(R: np.ndarray) -> np.ndarray:
     """(..., 3, 3) to (..., 6): the X column, then the Y column."""
     R = np.asarray(R)
