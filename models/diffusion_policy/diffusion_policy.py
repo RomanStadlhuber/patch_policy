@@ -210,6 +210,9 @@ class TransformerForDiffusion(ModuleAttrMixin):
                 norm_first=True,
             )
             self.encoder = nn.TransformerEncoder(encoder_layer=encoder_layer, num_layers=n_layer)
+        # The time token is only 1 of many condition tokens, and training can ignore it for a long time.
+        # So each action token also gets the diffusion timestep.
+        self.action_time_emb = nn.Sequential(nn.Linear(n_emb, 4 * n_emb), nn.Mish(), nn.Linear(4 * n_emb, n_emb))
         self.n_patches = n_patches
         # attention mask
         if causal_attn:
@@ -274,6 +277,7 @@ class TransformerForDiffusion(ModuleAttrMixin):
 
         # init
         self.apply(self._init_weights)
+        nn.init.zeros_(self.action_time_emb[-1].weight)  # starts without an effect
         # logger.info(
         #     "number of parameters: %e", sum(p.numel() for p in self.parameters())
         # )
@@ -414,6 +418,9 @@ class TransformerForDiffusion(ModuleAttrMixin):
 
         # process input
         input_emb = self.input_emb(sample)
+        # checkpoints from before this layer do not have it
+        if getattr(self, "action_time_emb", None) is not None:
+            input_emb = input_emb + self.action_time_emb(time_emb)
 
         if self.encoder_only:
             # BERT

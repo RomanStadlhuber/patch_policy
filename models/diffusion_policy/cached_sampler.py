@@ -38,7 +38,8 @@ class CachedSampler(nn.Module):
         self.n_head = net.decoder.layers[0].self_attn.num_heads
         self.register_buffer("self_mask", net.mask == 0)  # True: may attend
         self.register_buffer("cross_mask", net.memory_mask == 0)
-        self.schedule = []  # per step: DDIM coefficients, keys and values of the time token
+        # per step: DDIM coefficients, keys and values of the time token, time part of the action tokens
+        self.schedule = []
         self.eta = 0.0
         if compiled:
             # Two small graphs. To compile the whole loop takes minutes.
@@ -59,8 +60,13 @@ class CachedSampler(nn.Module):
         coefficients = ddim_coefficients(alphas_cumprod, timesteps, eta).to(device)
         emb = self.net.time_emb(torch.tensor(timesteps, device=device)).to(self.dtype)
         time_kv = self._memory_kv(self.net.encoder(emb.unsqueeze(1) + self.net.cond_pos_emb[:, :1]))
+        # checkpoints from before action_time_emb do not have it
+        action_time_emb = getattr(self.net, "action_time_emb", None)
+        time_emb = torch.zeros_like(emb) if action_time_emb is None else action_time_emb(emb)
         # the tokens of the steps are a batch here: cut it into one batch of 1 per step
-        self.schedule = [(c, kv.clone()) for c, kv in zip(coefficients, time_kv.split(1, dim=2))]
+        self.schedule = [
+            (c, kv.clone(), e.clone()) for c, kv, e in zip(coefficients, time_kv.split(1, dim=2), time_emb.split(1))
+        ]
 
     @torch.inference_mode(False)  # the graphs fail when inference and normal mode take turns
     @torch.no_grad()
@@ -68,8 +74,8 @@ class CachedSampler(nn.Module):
         """noise: (B, T, action_dim), cond: (B, S, cond_dim). Returns the normalized actions."""
         x = noise.clone()  # a normal tensor, also when the caller is in inference mode
         patch_kv = self._encode(cond.to(self.dtype))
-        for coefficients, time_kv in self.schedule:
-            x = self._step(x, coefficients, time_kv, patch_kv)
+        for coefficients, time_kv, time_emb in self.schedule:
+            x = self._step(x, coefficients, time_kv, time_emb, patch_kv)
             if self.eta > 0:
                 x = x + coefficients[4] * torch.randn_like(x)
         return x
@@ -79,17 +85,17 @@ class CachedSampler(nn.Module):
         net = self.net
         return self._memory_kv(net.encoder(net.cond_obs_emb(cond) + net.cond_pos_emb[:, 1:]))
 
-    def _step(self, x, coefficients, time_kv, patch_kv):
+    def _step(self, x, coefficients, time_kv, time_emb, patch_kv):
         """One DDIM step without its new noise. The update is in fp32, also when the network is in fp16."""
         sqrt_a, sqrt_b, sqrt_a_prev, eps_scale, _ = coefficients.unbind()
-        eps = self._predict_noise(x.to(self.dtype), time_kv, patch_kv).float()
+        eps = self._predict_noise(x.to(self.dtype), time_kv, time_emb, patch_kv).float()
         x0 = ((x - sqrt_b * eps) / sqrt_a).clamp(-1, 1)
         return sqrt_a_prev * x0 + eps_scale * eps
 
-    def _predict_noise(self, sample, time_kv, patch_kv):
+    def _predict_noise(self, sample, time_kv, time_emb, patch_kv):
         """The decoder of the network, in eval mode."""
         net = self.net
-        x = net.input_emb(sample) + net.pos_emb[:, : sample.shape[1]]
+        x = net.input_emb(sample) + time_emb + net.pos_emb[:, : sample.shape[1]]
         for i, layer in enumerate(net.decoder.layers):
             attn = layer.self_attn
             q, k, v = F.linear(layer.norm1(x), attn.in_proj_weight, attn.in_proj_bias).chunk(3, dim=-1)
