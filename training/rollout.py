@@ -13,6 +13,7 @@ import torch
 from envs.venv import SubprocVectorEnv
 from training.build import is_diffusion
 from training.env_rules import episode_results, rollout_batches, rollout_metrics, score_name
+from utils.pose_chunks import chunk_targets
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,28 @@ def make_goal_fn(cfg, dataset, encoder):
     return goals.__getitem__
 
 
-def evaluate(cfg, accelerator, model, encoder, goal_fn, video, epoch: int, num_evals: int, inference_steps):
+def uses_pose_chunks(cfg) -> bool:
+    """True if the policy predicts chunks of relative poses (utils/pose_chunks.py)."""
+    return cfg.env.gym.get("action_format", "original") == "pose_chunk"
+
+
+def evaluate(
+    cfg,
+    accelerator,
+    model,
+    encoder,
+    goal_fn,
+    video,
+    epoch: int,
+    num_evals: int,
+    inference_steps,
+    data_step_rate_hz: float | None = None,
+):
     """Run `num_evals` episodes in the simulators.
 
     inference_steps: number of denoising steps, or a list of timesteps.
+    data_step_rate_hz: control steps per second of the training data. Pose chunks need
+        simulators with the same rate.
     Returns (avg_reward, completion_ids, progress, success), the last three with one entry per episode.
     """
     if is_diffusion(cfg):
@@ -51,6 +70,13 @@ def evaluate(cfg, accelerator, model, encoder, goal_fn, video, epoch: int, num_e
     # 2 GB of RAM, and only the end of the process releases all of it.
     env = SubprocVectorEnv([env_fn for _ in range(cfg.num_envs)])
     try:
+        if uses_pose_chunks(cfg):
+            env_step_rate_hz = env.get_env_attr("step_rate_hz", 0)[0]
+            if env_step_rate_hz != data_step_rate_hz:
+                raise ValueError(
+                    f"the step rate of the dataset ({data_step_rate_hz} Hz) and of the "
+                    f"simulator ({env_step_rate_hz} Hz) must be the same"
+                )
         return _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals)
     finally:
         env.close()
@@ -63,6 +89,7 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
         return einops.rearrange(encoder(obs), "N V P E -> N (V P) E")  # from now on V is folded into P
 
     use_diffusion = is_diffusion(cfg)
+    pose_chunks = uses_pose_chunks(cfg)
     total_rewards = 0
     completion_ids, progress, success = [], [], []
     # also for environments that seed each batch again: the others keep this RNG
@@ -78,6 +105,8 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
         obs_stack = deque([embed(first_obs)], maxlen=cfg.eval_window_size)
         goal = torch.as_tensor(goal_fn(goal_idx), dtype=torch.float32, device=cfg.device)  # V P E
         goal = einops.repeat(goal, "... -> N T ...", N=cfg.num_envs, T=cfg.eval_window_size)
+        if pose_chunks:
+            eef_pose = np.stack(env.get_env_attr("eef_pose"))  # N 7, measured
         predictions = []  # VQ-BeT: the action chunks of the last steps
         done, total_reward = np.array([False]), 0
         while not done.all():
@@ -87,6 +116,8 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
             if use_diffusion:
                 # N, n_action_steps, A: the actions for t .. t + n_action_steps - 1
                 chunk = action.cpu().detach().numpy()
+                if pose_chunks:  # absolute targets, the model returns more steps than we execute
+                    chunk = chunk_targets(chunk, eef_pose, cfg.action_window_size, cfg.lookahead)
                 env_actions = [chunk[:, t] for t in range(chunk.shape[1])]
             else:  # N, T, C, A: one action per policy call
                 env_actions = [_temporal_ensemble(action, predictions, cfg.action_window_size)]
@@ -98,6 +129,8 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
                 total_reward += reward.sum()
                 if done.all():
                     break
+            if pose_chunks:
+                eef_pose = np.stack([x["eef_pose"] for x in info])
         total_rewards += total_reward
         batch_progress, batch_success = episode_results(cfg.env.gym.id, info)
         progress += batch_progress

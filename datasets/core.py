@@ -69,6 +69,12 @@ class TrajectoryDataset(Dataset, abc.ABC):
         """
         raise NotImplementedError
 
+    def get_task_id(self, idx: int) -> int:
+        """
+        Returns the task of the idx-th trajectory. Datasets with one task keep 0.
+        """
+        return 0
+
 
 def frames_for(name: str, frames: Sequence[int], stream_frames: StreamFrames | None) -> Sequence[int]:
     """The frames stream `name` reads: its own list if it has one, else `frames`."""
@@ -91,6 +97,9 @@ class TrajectorySubset(TrajectoryDataset, Subset):
 
     def get_seq_length(self, idx: int) -> int:
         return self.dataset.get_seq_length(self.indices[idx])
+
+    def get_task_id(self, idx: int) -> int:
+        return self.dataset.get_task_id(self.indices[idx])
 
     def get_all_actions(self) -> torch.Tensor:
         return self.dataset.get_all_actions()
@@ -127,6 +136,10 @@ class TrajectorySlicerDataset(Dataset):
     transform: function (values) -> values
     pad_seq_length: bool = True
         pad actions at the end to ensure a fixed length instead of dropping short slices
+    chunked_actions: bool = False
+        the dataset stores one finished action chunk per frame, (T, H, A). The action
+        of a slice is then the chunk of the window's last frame, returned as is: no
+        slicing and no padding. The other streams do not change.
 
     Goal conditioning is not handled here: any goal tensor the dataset returns
     is carried through unchanged. The argument only_sample_tail is recorded on
@@ -142,6 +155,7 @@ class TrajectorySlicerDataset(Dataset):
         only_sample_tail: bool = False,
         transform: Callable | None = None,
         pad_seq_length: bool = True,  # pad actions at end to ensure fixed length
+        chunked_actions: bool = False,
     ):
         self.dataset = dataset
         self.window = window
@@ -150,7 +164,9 @@ class TrajectorySlicerDataset(Dataset):
         self.only_sample_tail = only_sample_tail
         self.transform = transform
         self.slices = []
-        self.pad_seq_length = pad_seq_length
+        # finished chunks have their own end padding, so no slice is dropped
+        self.pad_seq_length = pad_seq_length or chunked_actions
+        self.chunked_actions = chunked_actions
 
         min_seq_length = np.inf
         min_window_required = window + action_window - 1
@@ -204,8 +220,11 @@ class TrajectorySlicerDataset(Dataset):
         # `idx_end`; "action" also spans the chunk after it (-1 due to overlap
         # for 1 step between obs and act). Both start at `idx_start`, so frame k
         # is the same timestep in every stream.
-        action_end = min(idx_end - 1 + self.action_window, T)
-        action_frames = range(idx_start, action_end)
+        if self.chunked_actions:
+            action_frames = [idx_end - 1]  # this row holds the whole chunk
+        else:
+            action_end = min(idx_end - 1 + self.action_window, T)
+            action_frames = range(idx_start, action_end)
         sample = self.dataset.get_frames(
             idx_episode,
             range(idx_start, idx_end),
@@ -218,7 +237,8 @@ class TrajectorySlicerDataset(Dataset):
         # the first slices of an episode are shorter than the window: repeat
         # their first frame to fill it
         if idx_end - idx_start < self.window:
-            act = utils.inference.repeat_start_to_length(act, self.window + self.action_window - 1, dim=0)
+            if not self.chunked_actions:
+                act = utils.inference.repeat_start_to_length(act, self.window + self.action_window - 1, dim=0)
             for name, value in sample.items():
                 if name == "action":
                     continue
@@ -229,7 +249,10 @@ class TrajectorySlicerDataset(Dataset):
                     continue
                 values[name] = value
 
-        if self.vqbet_get_future_action_chunk:
+        if self.chunked_actions:
+            act = act[0]
+            expected_len = act.shape[0]
+        elif self.vqbet_get_future_action_chunk:
             expected_len = self.action_window
             act = act[self.window - 1 :]
         else:
@@ -271,9 +294,13 @@ class TrajectoryEmbeddingDataset(TrajectoryDataset):
         # one Sample per episode, kept unpadded: padding to the longest episode
         # doubles the RAM and every read takes a whole episode anyway
         self.seq_lengths = [len(x["obs"]) for x in self.data]
+        self.task_ids = [dataset.get_task_id(i) for i in range(len(dataset))]
 
     def get_seq_length(self, idx: int) -> int:
         return self.seq_lengths[idx]
+
+    def get_task_id(self, idx: int) -> int:
+        return self.task_ids[idx]
 
     def get_frames(
         self,
@@ -403,6 +430,9 @@ class FileEmbeddingDataset(TrajectoryDataset):
     def get_seq_length(self, idx: int) -> int:
         return self.seq_lengths[idx]
 
+    def get_task_id(self, idx: int) -> int:
+        return self.dataset.get_task_id(idx)
+
     def get_frames(
         self,
         idx: int,
@@ -474,7 +504,20 @@ def random_split_traj(
     ]
 
 
-def split_traj_datasets(dataset, train_fraction=0.95, random_seed=42):
+def split_traj_datasets(
+    dataset,
+    train_fraction=0.95,
+    random_seed=42,
+    demos_per_task: int | None = None,
+    val_demos_per_task: int = 5,
+    demos_seed: int = 0,
+):
+    """Split the episodes at random into a training and a validation set.
+
+    With `demos_per_task`, the split goes by task instead of `train_fraction` (see _split_by_task).
+    """
+    if demos_per_task is not None:
+        return _split_by_task(dataset, demos_per_task, val_demos_per_task, demos_seed)
     dataset_length = len(dataset)
     lengths = [
         int(train_fraction * dataset_length),
@@ -482,3 +525,29 @@ def split_traj_datasets(dataset, train_fraction=0.95, random_seed=42):
     ]
     train_set, val_set = random_split_traj(dataset, lengths, generator=torch.Generator().manual_seed(random_seed))
     return train_set, val_set
+
+
+def _split_by_task(
+    dataset: TrajectoryDataset, demos_per_task: int, val_demos_per_task: int, seed: int
+) -> tuple[TrajectorySubset, TrajectorySubset]:
+    """Pick `demos_per_task` training episodes of each task.
+
+    The seed alone fixes the order of the episodes of a task. A smaller pick is thus always part
+    of a larger pick. The validation set has the next episodes of each task, at most
+    `val_demos_per_task`. It is empty if the training set has all episodes.
+    """
+    if demos_per_task < 1:
+        raise ValueError(f"demos_per_task must be at least 1, got {demos_per_task}")
+    tasks: dict[int, list[int]] = {}
+    for i in range(len(dataset)):
+        tasks.setdefault(dataset.get_task_id(i), []).append(i)
+
+    generator = torch.Generator().manual_seed(seed)
+    train_indices, val_indices = [], []
+    for task, episodes in sorted(tasks.items()):
+        if len(episodes) < demos_per_task:
+            raise ValueError(f"task {task} has {len(episodes)} demos, fewer than demos_per_task={demos_per_task}")
+        shuffled = [episodes[i] for i in randperm(len(episodes), generator=generator).tolist()]
+        train_indices += shuffled[:demos_per_task]
+        val_indices += shuffled[demos_per_task : demos_per_task + val_demos_per_task]
+    return TrajectorySubset(dataset, train_indices), TrajectorySubset(dataset, val_indices)
