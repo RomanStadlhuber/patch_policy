@@ -2,7 +2,7 @@
 
     python scripts/replay_check.py
 
-Compares (a) the recorded actions with (b) chunks of relative poses that go through the same
+Compares (a) the recorded actions with (b) chunks of commanded poses that go through the same
 decoding and conversion as in a rollout, for several lookaheads. This shows if the pose chunks
 can reproduce the demos, and which `lookahead` is the best for configs/env/libero_goal_pose_chunks.yaml.
 """
@@ -23,6 +23,7 @@ from scipy.spatial.transform import Rotation  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from datasets.libero import commanded_poses  # noqa: E402
 from envs.libero.envs.env_wrapper import OffScreenRenderEnv  # noqa: E402
 from envs.libero.libero_env import GOAL_PREDICATES, LiberoEnv, measured_eef_pose, target_to_action  # noqa: E402
 from utils.pose_chunks import chunk_targets, encode_chunks, pose7_to_matrix  # noqa: E402
@@ -38,7 +39,7 @@ def replay(env, task: str, demo: Path, lookahead: int | None) -> tuple[bool, flo
     """
     actions = np.load(demo / "actions.npy")
     recorded = np.load(demo / "robot0_eef.npy")
-    chunks = encode_chunks(pose7_to_matrix(recorded), actions[:, 6])
+    chunks = encode_chunks(pose7_to_matrix(recorded), commanded_poses(recorded, actions), actions[:, 6])
 
     env.reset()  # also resets the controller and the gripper command
     eef_pose = measured_eef_pose(env.set_init_state(np.load(demo / "states.npy")[0]))

@@ -9,9 +9,10 @@ Alignment of one chunk for frame `t`, with `window` 2 and `horizon` 16::
     observed          x     x
     chunk position    0     1     2     ...   15
 
-The poses of a chunk are MEASURED poses, relative to the pose measured at `t`, in the gripper frame
-at `t`: `delta = inv(poses[t]) @ poses[t - 1 + k]`. So position 1 is always the identity. The
-gripper value of each step goes into the chunk unchanged.
+The poses of a chunk are the TARGET poses of the steps, relative to the pose measured at `t`, in
+the gripper frame at `t`: `delta = inv(poses[t]) @ targets[t - 1 + k]`. The caller supplies the
+targets. With commanded poses, position 1 is the command of step `t`. The gripper value of each
+step goes into the chunk unchanged.
 """
 
 import numpy as np
@@ -81,23 +82,26 @@ def _inv(X: np.ndarray) -> np.ndarray:
     return out
 
 
-def encode_chunks(poses: np.ndarray, gripper: np.ndarray, horizon: int = 16, window: int = 2) -> np.ndarray:
-    """One chunk of relative poses for each step of an episode.
+def encode_chunks(
+    poses: np.ndarray, targets: np.ndarray, gripper: np.ndarray, horizon: int = 16, window: int = 2
+) -> np.ndarray:
+    """One chunk of relative target poses for each step of an episode.
 
     Args:
-        poses: (T, 4, 4) measured poses.
+        poses: (T, 4, 4) measured poses, the start poses of the chunks.
+        targets: (T, 4, 4) target pose of each step.
         gripper: (T,) gripper value of each step.
         horizon: number of steps in a chunk.
         window: number of observation steps. A chunk starts at the first of them.
 
     Returns:
-        (T, horizon, 10): row t, position k is the vec10 of `inv(poses[t]) @ poses[j]` with
+        (T, horizon, 10): row t, position k is the vec10 of `inv(poses[t]) @ targets[j]` with
         `gripper[j]`, `j = clip(t - (window - 1) + k, 0, T - 1)`.
     """
     T = poses.shape[0]
     t = np.arange(T)[:, None]
     j = np.clip(t - (window - 1) + np.arange(horizon)[None, :], 0, T - 1)  # (T, horizon)
-    return pose_to_vec10(_inv(poses)[:, None] @ poses[j], np.asarray(gripper)[j])
+    return pose_to_vec10(_inv(poses)[:, None] @ targets[j], np.asarray(gripper)[j])
 
 
 def decode_chunk(chunk: np.ndarray, pose: np.ndarray) -> np.ndarray:
@@ -117,8 +121,8 @@ def decode_chunk(chunk: np.ndarray, pose: np.ndarray) -> np.ndarray:
 def chunk_targets(chunk: np.ndarray, pose: np.ndarray, n_steps: int, lookahead: int) -> np.ndarray:
     """The absolute targets to send in the next `n_steps` steps.
 
-    The arm lags behind its target, so the pose target is `lookahead` steps ahead. The gripper
-    value is a command, not a measurement, and has no lookahead.
+    The pose target is `lookahead` steps ahead. Commanded poses need 0: they already point ahead
+    of the arm. The gripper value is always a command and has no lookahead.
 
     Args:
         chunk: (..., K, 10) relative poses that start at the current step, K >= n_steps + lookahead.

@@ -1,13 +1,33 @@
+import json
 import torch
 import einops
 import numpy as np
+from importlib.util import find_spec
 from pathlib import Path
+from scipy.spatial.transform import Rotation
 from torch.nn.utils.rnn import pad_sequence
 from datasets.core import TrajectoryDataset, frames_for
 from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 from utils.pose_chunks import encode_chunks, pose7_to_matrix
+
+
+def commanded_poses(eef: np.ndarray, actions: np.ndarray) -> np.ndarray:
+    """The goal pose (T, 4, 4) that the OSC_POSE controller of the simulator got in each step.
+
+    eef: (T, 7) measured poses, xyz + quaternion (x, y, z, w)
+    actions: (T, 7) recorded actions. Dims 0 to 5 are a position and a rotation delta in base
+        axes. The controller scales them and adds them to the measured pose.
+    """
+    # read the file directly: the import of robosuite is slow and this needs no simulator
+    package = Path(find_spec("robosuite").submodule_search_locations[0])
+    scale = json.loads((package / "controllers/config/osc_pose.json").read_text())["output_max"]
+    delta = actions[:, :6] * np.array(scale)
+    targets = pose7_to_matrix(eef)
+    targets[:, :3, 3] += delta[:, :3]
+    targets[:, :3, :3] = Rotation.from_rotvec(delta[:, 3:]).as_matrix() @ targets[:, :3, :3]
+    return targets
 
 
 class LiberoGoalDataset(TrajectoryDataset):
@@ -30,8 +50,8 @@ class LiberoGoalDataset(TrajectoryDataset):
     #
     # action_format:
     #   original: the recorded commands, (T, 7)
-    #   pose_chunk: one chunk of relative poses per frame, (T, horizon, 10), see
-    #       utils/pose_chunks.py. window: observation steps, a chunk starts at the first
+    #   pose_chunk: one chunk of commanded poses per frame, relative to the measured pose,
+    #       (T, horizon, 10), see utils/pose_chunks.py. window: observation steps, a chunk starts at the first
     def __init__(
         self,
         data_directory,
@@ -98,10 +118,10 @@ class LiberoGoalDataset(TrajectoryDataset):
         self.states = pad_sequence(self.states, batch_first=True).float()
         if action_format == "pose_chunk":
             # one tensor per demo, not padded. The gripper command is the last action dim
-            self.actions = [
-                torch.from_numpy(encode_chunks(pose7_to_matrix(eef), act[:, 6].numpy(), horizon, window)).float()
-                for eef, act in zip(self.eef, self.actions)
-            ]
+            for i, (eef, act) in enumerate(zip(self.eef, self.actions)):
+                act = act.numpy()
+                chunks = encode_chunks(pose7_to_matrix(eef), commanded_poses(eef, act), act[:, 6], horizon, window)
+                self.actions[i] = torch.from_numpy(chunks).float()
         else:
             self.actions = pad_sequence(self.actions, batch_first=True).float()
 

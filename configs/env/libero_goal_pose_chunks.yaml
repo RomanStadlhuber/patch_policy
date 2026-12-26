@@ -1,5 +1,5 @@
 # @package _global_
-# LIBERO Goal with chunks of relative end-effector poses as actions (utils/pose_chunks.py)
+# LIBERO Goal with chunks of commanded end-effector poses as actions (utils/pose_chunks.py)
 defaults:
   - libero_goal
   - _self_
@@ -19,9 +19,9 @@ model:
   extra_output_steps: ${lookahead}
 
 action_window_size: 8             # executed steps of each chunk
-# the arm lags: send the pose this many steps ahead as the target. The best value of
-# scripts/replay_check.py
-lookahead: 4
+# send the pose this many steps ahead as the target. 0 is the best value of
+# scripts/replay_check.py: commanded poses already point ahead of the arm
+lookahead: 0
 
 # N training demos of each task, null: 90 % of all demos (train_fraction)
 demos_per_task: null
