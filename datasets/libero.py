@@ -19,6 +19,9 @@ def commanded_poses(eef: np.ndarray, actions: np.ndarray) -> np.ndarray:
     eef: (T, 7) measured poses, xyz + quaternion (x, y, z, w)
     actions: (T, 7) recorded actions. Dims 0 to 5 are a position and a rotation delta in base
         axes. The controller scales them and adds them to the measured pose.
+
+    Exception: for a rotation delta of exactly zero, the controller holds its old rotation
+    goal. This function uses the measured rotation in that step.
     """
     # read the file directly: the import of robosuite is slow and this needs no simulator
     package = Path(find_spec("robosuite").submodule_search_locations[0])
