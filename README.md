@@ -210,6 +210,36 @@ Some options are not in the file, because they are off by default. Add them with
 - `+log_step_times=true`: log the loader time and the GPU time of each step. This makes training slower.
 - `+nvtx_profile=true`: mark the training phases for a capture with `nsys`.
 
+### Pose chunks as actions (LIBERO Goal)
+
+> **Fork Note:** This action format is an addition of this fork.
+
+`env=libero_goal_pose_chunks` trains on chunks of end-effector poses instead of the recorded commands.
+Each frame has one chunk of 16 steps. A step has 10 numbers: position (3), the first two columns of the
+rotation matrix (6), and the gripper command (1, -1 open, +1 closed). The poses are measured poses, relative
+to the gripper pose at the start of the chunk. See [`utils/pose_chunks.py`](./utils/pose_chunks.py).
+The dataset computes the chunks at each start, so the embedding cache is the same as for `env=libero_goal`.
+
+A rollout executes 8 steps of each chunk. The arm lags behind its target, so the rollout sends the pose
+`lookahead` steps ahead. This script replays the demos without a policy, for several values of `lookahead`:
+
+```
+python scripts/replay_check.py
+```
+
+**Known limit:** in the replay with the best `lookahead` (4), 67 % of the demos succeed, against 92 % with the
+recorded commands. The two tasks that open a drawer and the task that pushes the plate fail in all demos.
+In contact, the recorded command is far ahead of the arm, and this distance makes the force. Measured poses
+do not contain it. The other seven tasks succeed in 67 of 70 demos.
+
+### Fewer demos and snapshots
+
+These options are in `configs/env/libero_goal_pose_chunks.yaml`. Add them with a plus sign for other environments.
+
+- `demos_per_task=5`: train on 5 demos of each task. `demos_seed` picks them. For one seed, a smaller pick is
+  part of a larger pick. The test loss uses at most `val_demos_per_task` of the other demos of each task.
+- `snapshot_freq=10`: write `snapshot.pt` every 10 epochs, and after the last epoch.
+
 ### Original configs (VQ-BeT, 8 GPUs, SLURM)
 
 The configs of the original project are in `configs/legacy/`. The only addition is `env.num_tasks` for LIBERO. They have their own paths,
@@ -235,7 +265,7 @@ Without a `systemd` user session, the run stops with an error message.
 - **Turn the limit off:** `max_ram_gb=null`
 - **`Killed` (exit code 137):** the run needed more RAM than `max_ram_gb`. Linux stopped all its processes.
 
-A run saves `snapshot.pt` in its run directory after each epoch. To resume a stopped run, start it again with
+A run saves `snapshot.pt` in its run directory after each epoch (`snapshot_freq`). To resume a stopped run, start it again with
 the same config and the same run directory:
 
 ```
