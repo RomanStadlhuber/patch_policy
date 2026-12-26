@@ -214,22 +214,9 @@ Some options are not in the file, because they are off by default. Add them with
 
 > **Fork Note:** This action format is an addition of this fork.
 
-`env=libero_goal_pose_chunks` trains on chunks of end-effector poses instead of the recorded commands.
-Each frame has one chunk of 16 steps. A step has 10 numbers: position (3), the first two columns of the
-rotation matrix (6), and the gripper command (1, -1 open, +1 closed). The poses are the commanded poses: the
-goals that the recorded actions gave to the controller. They are relative to the gripper pose measured at the
-start of the chunk. See [`utils/pose_chunks.py`](./utils/pose_chunks.py).
-The dataset computes the chunks at each start, so the embedding cache is the same as for `env=libero_goal`.
-
-A rollout executes 8 steps of each chunk. `lookahead` sends the pose of a later step as the target. It is 0 here,
-because a commanded pose already points ahead of the arm. In contact, this distance makes the force.
-This script replays the demos without a policy, for several values of `lookahead`:
-
-```
-python scripts/replay_check.py
-```
-
-With `lookahead` 0, 92 of 100 demos succeed. The recorded actions also succeed in 92 of 100.
+`env=libero_goal_pose_chunks` trains on chunks of commanded end-effector poses instead of the recorded actions.
+[`utils/pose_chunks.py`](./utils/pose_chunks.py) describes the format. `python scripts/replay_check.py` replays the demos
+in this format without a policy.
 
 ### Fewer demos and snapshots
 
