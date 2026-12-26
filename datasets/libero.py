@@ -7,11 +7,14 @@ from datasets.core import TrajectoryDataset, frames_for
 from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
+from utils.pose_chunks import encode_chunks, pose7_to_matrix
 
 
 class LiberoGoalDataset(TrajectoryDataset):
     # one goal image per task, repeated for every requested frame
     goal_per_episode = True
+    # control steps per second of the recorded demos
+    step_rate_hz = 20
 
     # data structure:
     # libero_goal
@@ -24,7 +27,22 @@ class LiberoGoalDataset(TrajectoryDataset):
     #              robot0_gripper_qpos.npy
     #              object_states.npy
     #              actions.npy
-    def __init__(self, data_directory, subset_fraction: float | None = None, view_idx: int | None = None):
+    #
+    # action_format:
+    #   original: the recorded commands, (T, 7)
+    #   pose_chunk: one chunk of relative poses per frame, (T, horizon, 10), see
+    #       utils/pose_chunks.py. window: observation steps, a chunk starts at the first
+    def __init__(
+        self,
+        data_directory,
+        subset_fraction: float | None = None,
+        view_idx: int | None = None,
+        action_format: str = "original",
+        horizon: int = 16,
+        window: int = 2,
+    ):
+        if action_format not in ("original", "pose_chunk"):
+            raise ValueError(f"action_format must be original or pose_chunk, got {action_format}")
         self.dir = Path(data_directory) / "libero_goal"
         self.view_idx = view_idx
         self.task_names = list(self.dir.iterdir())
@@ -38,6 +56,7 @@ class LiberoGoalDataset(TrajectoryDataset):
             assert 0 < self.subset_fraction <= 1
             n = int(len(self.demos) * self.subset_fraction)
             self.demos = self.demos[:n]
+        self.task_ids = [self.task_names.index(demo.parent) for demo in self.demos]
         print(f"######### LiberoGoalDataset: loaded {len(self.demos)} demos")
 
         # prefetch all npy data
@@ -77,7 +96,14 @@ class LiberoGoalDataset(TrajectoryDataset):
             )
         # pad states and actions to the same time length
         self.states = pad_sequence(self.states, batch_first=True).float()
-        self.actions = pad_sequence(self.actions, batch_first=True).float()
+        if action_format == "pose_chunk":
+            # one tensor per demo, not padded. The gripper command is the last action dim
+            self.actions = [
+                torch.from_numpy(encode_chunks(pose7_to_matrix(eef), act[:, 6].numpy(), horizon, window)).float()
+                for eef, act in zip(self.eef, self.actions)
+            ]
+        else:
+            self.actions = pad_sequence(self.actions, batch_first=True).float()
 
         # last frame goal
         self.goals = None
@@ -126,6 +152,10 @@ class LiberoGoalDataset(TrajectoryDataset):
 
     def get_seq_length(self, idx):
         return len(self.joint_pos[idx])
+
+    def get_task_id(self, idx: int) -> int:
+        """Index of the task folder of the demo."""
+        return self.task_ids[idx]
 
     def get_all_actions(self):
         actions = []

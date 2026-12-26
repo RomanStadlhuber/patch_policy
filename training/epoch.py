@@ -42,7 +42,9 @@ def make_lr_scheduler(cfg, optimizer, steps_per_epoch: int, start_epoch: int, re
 
 
 def test_epoch(cfg, model, encoder, test_loader, metrics_logger, step: int, epoch: int) -> None:
-    """Log the loss on the test episodes."""
+    """Log the loss on the test episodes. Does nothing without test episodes."""
+    if len(test_loader) == 0:
+        return
     start = time.perf_counter()
     total_loss = 0
     sums = defaultdict(float)

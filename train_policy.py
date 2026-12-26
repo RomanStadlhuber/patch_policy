@@ -112,7 +112,16 @@ def main(cfg):
 
     # called with (epoch, num_evals, denoising steps)
     fast_encoder = rollout_encoder(encoder, accelerator)
-    rollouts = functools.partial(evaluate, cfg, accelerator, model, fast_encoder, goal_fn, video)
+    rollouts = functools.partial(
+        evaluate,
+        cfg,
+        accelerator,
+        model,
+        fast_encoder,
+        goal_fn,
+        video,
+        data_step_rate_hz=getattr(dataset, "step_rate_hz", None),
+    )
 
     # ---------------------------------------------------------------- training
     for epoch in tqdm.trange(start_epoch, cfg.epochs):
@@ -158,10 +167,12 @@ def main(cfg):
         # covers this epoch's rollouts, test-set eval and training steps
         metrics_logger.log_peak_vram(step=end_step, epoch=epoch)
 
-        # A snapshot every epoch. Unlike model_{epoch}.pt it always holds the latest
-        # state, so a preempted or stopped run continues from the next epoch.
+        # A snapshot every snapshot_freq epochs, and after the last one. Unlike
+        # model_{epoch}.pt it holds the full training state, so a preempted or stopped
+        # run continues from the epoch after the snapshot.
         accelerator.wait_for_everyone()
-        if accelerator.is_main_process:
+        snapshot_due = (epoch + 1) % cfg.get("snapshot_freq", 1) == 0 or epoch + 1 == cfg.epochs
+        if snapshot_due and accelerator.is_main_process:
             start = time.perf_counter()
             save_snapshot(
                 save_path,
