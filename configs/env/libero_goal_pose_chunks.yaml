@@ -36,6 +36,7 @@ action_normalizer:
   output_min: -0.5
   output_max: 0.5
 
-# [80, 20] of libero_goal is tuned for the original action format
-rollout_inference_steps: 10
-final_inference_steps: 10
+# two denoising steps, tuned for pose chunks: 466 of 500 episodes, against 453 with
+# 10 even steps and 447 with the [80, 20] of libero_goal. Tune again after a retraining
+rollout_inference_steps: [80, 10]
+final_inference_steps: [80, 10]
