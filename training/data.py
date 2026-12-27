@@ -49,8 +49,8 @@ def embed_and_split(cfg, dataset, encoder, accelerator):
 
     start = time.perf_counter()
     if use_file_cache:
-        # split after embedding: random_split_traj only sees len(dataset), which
-        # is unchanged, so a given seed picks the same episodes either way
+        # split after embedding: the split only sees len(dataset) and the task ids,
+        # which are unchanged, so a given seed picks the same episodes either way
         train_data, test_data = _split(cfg, _embed_to_files(cfg, dataset, encoder))
     else:
         train_data, test_data = _split(cfg, dataset)
@@ -70,7 +70,14 @@ def embed_and_split(cfg, dataset, encoder, accelerator):
 
 
 def _split(cfg, dataset):
-    return split_traj_datasets(dataset, train_fraction=cfg.train_fraction, random_seed=cfg.seed)
+    return split_traj_datasets(
+        dataset,
+        train_fraction=cfg.train_fraction,
+        random_seed=cfg.seed,
+        demos_per_task=cfg.get("demos_per_task", None),
+        val_demos_per_task=cfg.get("val_demos_per_task", 5),
+        demos_seed=cfg.get("demos_seed", 0),
+    )
 
 
 def _embed_to_files(cfg, dataset, encoder) -> FileEmbeddingDataset:
@@ -131,6 +138,8 @@ def make_loaders(cfg, train_data, test_data, accelerator, start_epoch: int):
         "action_window": cfg.data.action_window_size,
         # VQ-BeT option: only the action chunk after the window. Diffusion needs False
         "vqbet_get_future_action_chunk": cfg.data.get("vqbet_get_future_action_chunk", False),
+        # the dataset gives one finished action chunk per frame
+        "chunked_actions": cfg.data.get("chunked_actions", False),
     }
     train_slices = TrajectorySlicerDataset(train_data, **slicer_kwargs)
     test_slices = TrajectorySlicerDataset(test_data, **slicer_kwargs)

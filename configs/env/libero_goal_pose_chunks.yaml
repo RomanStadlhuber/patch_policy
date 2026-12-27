@@ -1,0 +1,41 @@
+# @package _global_
+# LIBERO Goal with chunks of commanded end-effector poses as actions (utils/pose_chunks.py)
+defaults:
+  - libero_goal
+  - _self_
+
+env:
+  gym:
+    action_format: ${dataset.action_format}
+dataset:
+  action_format: pose_chunk
+  horizon: ${model.pred_horizon}
+  window: ${window_size}
+data:
+  chunked_actions: true           # the dataset gives one finished chunk per frame
+model:
+  act_dim: 10                     # xyz, two rotation matrix columns, gripper
+  pred_horizon: 16                # steps t-1 .. t+14
+  extra_output_steps: ${lookahead}
+
+action_window_size: 8             # executed steps of each chunk
+# send the pose this many steps ahead as the target. 0 is the best value of
+# scripts/replay_check.py: commanded poses already point ahead of the arm
+lookahead: 0
+
+# N training demos of each task, null: 90 % of all demos (train_fraction)
+demos_per_task: null
+demos_seed: 0                     # picks the demos, independent of `seed`
+val_demos_per_task: 5             # at most, from the demos that were not picked
+snapshot_freq: 1                  # snapshot.pt, every N epochs
+
+# LinearNormalizer.fit: limits per chunk position and dimension. The data maps to
+# +-0.5, so the policy can reach twice the range before the sampler clips at +-1
+action_normalizer:
+  last_n_dims: 2
+  output_min: -0.5
+  output_max: 0.5
+
+# [80, 20] of libero_goal is tuned for the original action format
+rollout_inference_steps: 10
+final_inference_steps: 10

@@ -44,6 +44,9 @@ class YourTrajectoryDataset(TensorDataset, TrajectoryDataset):
         `goal_per_episode = True`. The embedding cache then stores one goal
         row per episode.
 
+        If the dataset has several tasks, override `get_task_id(idx)`. The
+        option `demos_per_task` picks the episodes by it.
+
         `obs` is T V C H W, scaled to 0..1. `action` is T A. `goal` is
         whatever the policy conditions on, or a placeholder. `state` holds
         proprioception if the environment records it.

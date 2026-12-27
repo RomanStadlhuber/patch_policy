@@ -653,8 +653,12 @@ class DiffusionPolicy(nn.Module):
         num_inference_steps: int | Sequence[int] = 100,
         ddim_eta: float = 0.0,
         timestep_spacing: Literal["leading", "trailing", "linspace"] = "trailing",
+        extra_output_steps: int = 0,  # predicted steps to return after the action_horizon
     ):
         super().__init__()
+        output_end = obs_horizon - 1 + action_horizon + extra_output_steps
+        assert output_end <= pred_horizon, f"the output ends at step {output_end} > pred_horizon {pred_horizon}"
+        self.extra_output_steps = extra_output_steps
         self.obs_dim = obs_dim
         self.action_dim = act_dim
         self.goal_dim = goal_dim
@@ -884,7 +888,8 @@ class DiffusionPolicy(nn.Module):
         naction = self._get_sampler()(noisy_action, obs_cond)
         action_pred = self.unnormalize_data(naction)
         start = self.obs_horizon - 1
-        end = start + self.action_horizon
+        # checkpoints from before this attribute do not have it
+        end = start + self.action_horizon + getattr(self, "extra_output_steps", 0)
         action = action_pred[:, start:end, :]
         # action = action_pred[:, :self.action_horizon, :]
         return action, None, None

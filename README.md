@@ -210,6 +210,23 @@ Some options are not in the file, because they are off by default. Add them with
 - `+log_step_times=true`: log the loader time and the GPU time of each step. This makes training slower.
 - `+nvtx_profile=true`: mark the training phases for a capture with `nsys`.
 
+### Pose chunks as actions (LIBERO Goal)
+
+> **Fork Note:** This action format is an addition of this fork.
+
+`env=libero_goal_pose_chunks` trains on chunks of commanded end-effector poses instead of the recorded actions.
+[`utils/pose_chunks.py`](./utils/pose_chunks.py) describes the format. `python scripts/replay_check.py` replays the demos
+in this format without a policy.
+
+### Fewer demos and snapshots
+
+These options are in `configs/env/libero_goal_pose_chunks.yaml`. Add them with a plus sign for other environments.
+
+- `demos_per_task=5`: train on 5 demos of each task. `demos_seed` picks them. For one seed, a smaller pick is
+  part of a larger pick. The picks are repeatable only for the same copy of the dataset, because they depend
+  on the file order on the disk. The test loss uses at most `val_demos_per_task` of the other demos of each task.
+- `snapshot_freq=10`: write `snapshot.pt` every 10 epochs, and after the last epoch.
+
 ### Original configs (VQ-BeT, 8 GPUs, SLURM)
 
 The configs of the original project are in `configs/legacy/`. The only addition is `env.num_tasks` for LIBERO. They have their own paths,
@@ -235,7 +252,7 @@ Without a `systemd` user session, the run stops with an error message.
 - **Turn the limit off:** `max_ram_gb=null`
 - **`Killed` (exit code 137):** the run needed more RAM than `max_ram_gb`. Linux stopped all its processes.
 
-A run saves `snapshot.pt` in its run directory after each epoch. To resume a stopped run, start it again with
+A run saves `snapshot.pt` in its run directory after each epoch (`snapshot_freq`). To resume a stopped run, start it again with
 the same config and the same run directory:
 
 ```
