@@ -11,12 +11,20 @@ dataset:
   action_format: pose_chunk
   horizon: ${model.pred_horizon}
   window: ${window_size}
+  target_pose: ${target_pose}
 data:
   chunked_actions: true           # the dataset gives one finished chunk per frame
 model:
   act_dim: 10                     # xyz, two rotation matrix columns, gripper
   pred_horizon: 16                # steps t-1 .. t+14
   extra_output_steps: ${lookahead}
+  target_pose: ${target_pose}
+
+# A target pose as a second goal of the policy (utils/target_pose.py): where the gripper should go next
+target_pose: false
+# the goal of the final evaluation: image, target or both. Evaluations during training use image
+target_mode: image
+target_shift: [0.0, 0.0, 0.0]     # metres in base axes, moves only the first target of an episode
 
 action_window_size: 8             # executed steps of each chunk
 # send the pose this many steps ahead as the target. 0 is the best value of

@@ -10,6 +10,25 @@ from .diffusion_ema import EMAModel
 from utils.normalizer import LinearNormalizer
 import einops
 from models.vq_behavior_transformer.gpt import generate_mask_matrix
+from utils.target_pose import POSITION_SCALE, TARGET_DIM
+
+# noise on the target pose input in training, one draw per sample
+TARGET_POSITION_NOISE = 0.015  # metres, standard deviation per axis
+TARGET_ROTATION_NOISE = math.radians(5)  # standard deviation of the angle around a random axis
+
+
+def add_target_noise(target: torch.Tensor) -> torch.Tensor:
+    """Noise on target pose inputs (B, 9), see utils/target_pose.py."""
+    position, x_axis, y_axis = target.split(3, dim=-1)
+    position = position + torch.randn_like(position) * (TARGET_POSITION_NOISE / POSITION_SCALE)
+    axis = nn.functional.normalize(torch.randn_like(position), dim=-1)
+    angle = torch.randn_like(position[:, :1]) * TARGET_ROTATION_NOISE
+
+    def rotate(v):  # Rodrigues
+        dot = (axis * v).sum(-1, keepdim=True)
+        return v * angle.cos() + torch.linalg.cross(axis, v) * angle.sin() + axis * dot * (1 - angle.cos())
+
+    return torch.cat([position, rotate(x_axis), rotate(y_axis)], dim=-1)
 
 
 class SinusoidalPosEmb(nn.Module):
@@ -136,6 +155,8 @@ class TransformerForDiffusion(ModuleAttrMixin):
         obs_as_cond: bool = False,
         n_cond_layers: int = 0,
         n_patches: int = 1,
+        goal_dim: int = 0,
+        target_pose: bool = False,
     ) -> None:
         super().__init__()
 
@@ -213,6 +234,13 @@ class TransformerForDiffusion(ModuleAttrMixin):
         # The time token is only 1 of many condition tokens, and training can ignore it for a long time.
         # So each action token also gets the diffusion timestep.
         self.action_time_emb = nn.Sequential(nn.Linear(n_emb, 4 * n_emb), nn.Mish(), nn.Linear(4 * n_emb, n_emb))
+        # The target pose also goes to each action token. Without the switch, these layers do not
+        # exist, so that the weights of a new model stay the same for the same seed.
+        self.target_emb = None
+        if target_pose:
+            self.target_emb = nn.Sequential(nn.Linear(TARGET_DIM, n_emb), nn.Mish(), nn.Linear(n_emb, n_emb))
+            self.no_target_emb = nn.Parameter(torch.zeros(n_emb))  # replaces the target embedding
+            self.no_goal_features = nn.Parameter(torch.zeros(goal_dim))  # replaces the goal image features
         self.n_patches = n_patches
         # attention mask
         if causal_attn:
@@ -278,6 +306,8 @@ class TransformerForDiffusion(ModuleAttrMixin):
         # init
         self.apply(self._init_weights)
         nn.init.zeros_(self.action_time_emb[-1].weight)  # starts without an effect
+        if self.target_emb is not None:
+            nn.init.zeros_(self.target_emb[-1].weight)
         # logger.info(
         #     "number of parameters: %e", sum(p.numel() for p in self.parameters())
         # )
@@ -396,13 +426,32 @@ class TransformerForDiffusion(ModuleAttrMixin):
         optimizer = torch.optim.AdamW(optim_groups, lr=learning_rate, betas=betas)
         return optimizer
 
+    def embed_target(self, target: torch.Tensor | None, batch_size: int, present: torch.Tensor | None = None):
+        """(B, 1, n_emb) to add to the action tokens.
+
+        target: (B, 9), or None for no target. present: (B,) bool, False: no target for this sample.
+        """
+        if target is None:
+            return self.no_target_emb.expand(batch_size, 1, -1)
+        emb = self.target_emb(target.to(self.no_target_emb.dtype))
+        if present is not None:
+            emb = torch.where(present[:, None], emb, self.no_target_emb)
+        return emb.unsqueeze(1)
+
     def forward(
-        self, sample: torch.Tensor, timestep: torch.Tensor | float | int, cond: torch.Tensor | None = None, **kwargs
+        self,
+        sample: torch.Tensor,
+        timestep: torch.Tensor | float | int,
+        cond: torch.Tensor | None = None,
+        target: torch.Tensor | None = None,
+        target_present: torch.Tensor | None = None,
+        **kwargs,
     ):
         """
         x: (B,T,input_dim)
         timestep: (B,) or int, diffusion step
         cond: (B,T',cond_dim)
+        target, target_present: see embed_target. Only for a network with a target pose input
         output: (B,T,input_dim)
         """
         # 1. time
@@ -421,6 +470,8 @@ class TransformerForDiffusion(ModuleAttrMixin):
         # checkpoints from before this layer do not have it
         if getattr(self, "action_time_emb", None) is not None:
             input_emb = input_emb + self.action_time_emb(time_emb)
+        if getattr(self, "target_emb", None) is not None:
+            input_emb = input_emb + self.embed_target(target, sample.shape[0], target_present)
 
         if self.encoder_only:
             # BERT
@@ -661,8 +712,11 @@ class DiffusionPolicy(nn.Module):
         ddim_eta: float = 0.0,
         timestep_spacing: Literal["leading", "trailing", "linspace"] = "trailing",
         extra_output_steps: int = 0,  # predicted steps to return after the action_horizon
+        target_pose: bool = False,  # a target pose as a second, optional goal, see utils/target_pose.py
     ):
         super().__init__()
+        if target_pose and goal_dim == 0:
+            raise ValueError("target_pose needs a policy with a goal image")
         output_end = obs_horizon - 1 + action_horizon + extra_output_steps
         assert output_end <= pred_horizon, f"the output ends at step {output_end} > pred_horizon {pred_horizon}"
         self.extra_output_steps = extra_output_steps
@@ -708,6 +762,8 @@ class DiffusionPolicy(nn.Module):
             obs_as_cond=True,
             n_cond_layers=0,
             n_patches=n_patches * views,
+            goal_dim=goal_dim,
+            target_pose=target_pose,
         ).cuda()
         #############################################################
         # DDIM trains like DDPM, but can sample with a subset of the training timesteps
@@ -786,17 +842,31 @@ class DiffusionPolicy(nn.Module):
         obs_seq: torch.Tensor,
         goal_seq: torch.Tensor | None,
         action_seq: torch.Tensor | None,
+        target: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
-        if action_seq is None:
-            return self._predict(obs_seq, goal_seq, action_seq)
+        """Loss with `action_seq`, else actions.
 
-        return self._update(obs_seq, goal_seq, action_seq)
+        With a target pose input, `goal_seq` (image) and `target` (B, 9) are both optional when
+        the policy samples actions. Training needs both and drops one of them at random.
+        """
+        if target is not None and not self.uses_target_pose:
+            raise ValueError("this policy has no target pose input")
+        if action_seq is None:
+            return self._predict(obs_seq, goal_seq, action_seq, target)
+
+        return self._update(obs_seq, goal_seq, action_seq, target)
+
+    @property
+    def uses_target_pose(self) -> bool:
+        # checkpoints from before the target pose input do not have the layers
+        return getattr(self.noise_pred_net, "target_emb", None) is not None
 
     def _update(
         self,
         obs_seq: torch.Tensor,
         goal_seq: torch.Tensor | None,
         action_seq: torch.Tensor | None,
+        target: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
         # Assume dimensions are N T D for N sequences of T timesteps with dimension D.
         device = self.noise_pred_net.device
@@ -817,6 +887,18 @@ class DiffusionPolicy(nn.Module):
             missing_time = self.obs_horizon - T_obs
             pad_tokens = obs_seq[:, 0:1].repeat(1, missing_time, 1, 1)
             obs_seq = torch.cat([pad_tokens, obs_seq], dim=1)
+
+        target_args = {}
+        if self.uses_target_pose:
+            if goal_seq is None or target is None:
+                raise ValueError("training with a target pose input needs the goal image and the target")
+            # per sample: 0 image only, 1 target only, 2 both
+            mix = torch.randint(0, 3, (B,), device=device)
+            none = self.noise_pred_net.no_goal_features.expand_as(goal_seq)
+            goal_seq = torch.where((mix == 1)[:, None, None, None], none, goal_seq)
+            if self.training:
+                target = add_target_noise(target.float())
+            target_args = {"target": target, "target_present": mix != 0}
 
         # handle goal stacking here
         if self.cond_method == "unconditional":
@@ -839,7 +921,7 @@ class DiffusionPolicy(nn.Module):
         noisy_actions = self.noise_scheduler.add_noise(naction, noise, timesteps)
 
         # predict noise (pass the full obs_cond)
-        noise_pred = self.noise_pred_net(noisy_actions, timesteps, cond=obs_cond)
+        noise_pred = self.noise_pred_net(noisy_actions, timesteps, cond=obs_cond, **target_args)
 
         loss = nn.functional.mse_loss(noise_pred, noise)
         loss_dict = {"total_loss": loss.detach().cpu().item()}
@@ -856,6 +938,7 @@ class DiffusionPolicy(nn.Module):
         obs_seq: torch.Tensor,
         goal_seq: torch.Tensor | None,
         action_seq: torch.Tensor | None,
+        target: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
 
         device = self.noise_pred_net.device
@@ -876,6 +959,10 @@ class DiffusionPolicy(nn.Module):
             pad_tokens = obs_seq[:, 0:1].repeat(1, missing_time, 1, 1)
             obs_seq = torch.cat([pad_tokens, obs_seq], dim=1)
 
+        if goal_seq is None and self.uses_target_pose:  # no goal image
+            none = self.ema.averaged_model.no_goal_features
+            goal_seq = none.to(obs_seq.dtype).expand(*obs_seq.shape[:-1], -1)
+
         # handle goal stacking here
         if self.cond_method == "unconditional":
             cond = obs_seq
@@ -892,7 +979,7 @@ class DiffusionPolicy(nn.Module):
         noisy_action = torch.randn(
             (B, self.pred_horizon, self.action_dim), device=device, dtype=next(self.noise_pred_net.parameters()).dtype
         )
-        naction = self._get_sampler()(noisy_action, obs_cond)
+        naction = self._get_sampler()(noisy_action, obs_cond, target)
         action_pred = self.unnormalize_data(naction)
         start = self.obs_horizon - 1
         # checkpoints from before this attribute do not have it

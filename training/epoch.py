@@ -50,9 +50,9 @@ def test_epoch(cfg, model, encoder, test_loader, metrics_logger, step: int, epoc
     sums = defaultdict(float)
     with torch.no_grad():
         for data in test_loader:
-            obs, act, goal = _to_device(data, cfg.device)
+            obs, act, goal, target = _to_device(data, cfg.device)
             obs, goal = _fold_views(*_encode_raw_images(cfg, encoder, obs, goal))
-            _, loss, loss_dict = model(obs, goal, act)
+            _, loss, loss_dict = model(obs, goal, act, **target)
             total_loss += loss.item()
             for x, y in loss_dict.items():
                 sums[x] += y
@@ -105,7 +105,7 @@ def train_epoch(
     for i, data in enumerate(tqdm.tqdm(batches, total=len(train_loader))):
         optimizer.zero_grad()
         with nvtx_range("h2d_copy"):
-            obs, act, goal = _to_device(data, cfg.device)
+            obs, act, goal, target = _to_device(data, cfg.device)
         if log_step_times:
             torch.cuda.synchronize()
             step_start = time.perf_counter()
@@ -114,7 +114,7 @@ def train_epoch(
         obs, goal = _encode_raw_images(cfg, encoder, obs, goal)
         with nvtx_range("forward"):
             obs, goal = _fold_views(obs, goal)
-            _, loss, loss_dict = model(obs, goal, act)
+            _, loss, loss_dict = model(obs, goal, act, **target)
         with nvtx_range("loss_item"):
             train_loss += loss.item()
         with nvtx_range("backward"):
@@ -165,7 +165,10 @@ def train_epoch(
 
 
 def _to_device(data, device):
-    return tuple(data[name].to(device, non_blocking=True) for name in ("obs", "action", "goal"))
+    """(obs, action, goal, target). `target` holds the model argument of a target pose, if there is one."""
+    obs, action, goal = (data[name].to(device, non_blocking=True) for name in ("obs", "action", "goal"))
+    target = {"target": data["target"].to(device, non_blocking=True)} if "target" in data else {}
+    return obs, action, goal, target
 
 
 def _encode_raw_images(cfg, encoder, obs, goal):

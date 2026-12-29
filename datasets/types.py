@@ -16,7 +16,7 @@ class Sample(TypedDict, total=False):
 
     A dataset reader returns `obs`, `action` and `goal`. `goal` carries a
     placeholder where the environment has no goal. `state` is proprioception,
-    added by datasets that record it. A call with `skip` leaves out the
+    added by datasets that record it, `target` the target pose input. A call with `skip` leaves out the
     streams it names. A cache-backed dataset returns the cached image streams
     from the cache and the other streams from the reader.
     """
@@ -25,6 +25,7 @@ class Sample(TypedDict, total=False):
     action: torch.Tensor
     goal: torch.Tensor
     state: torch.Tensor
+    target: torch.Tensor
 
 
 #: per-stream frame lists passed to `get_frames`, overriding its `frames`

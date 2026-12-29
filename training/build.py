@@ -133,6 +133,8 @@ def build_model(cfg, dataset, accelerator):
         print(f"Loading model from {ckpt} ...")
         # the file holds a whole nn.Module, not tensors
         model = torch.load(ckpt, map_location=cfg.device, weights_only=False).to(cfg.device)
+        if cfg.get("target_pose", False) and not getattr(model, "uses_target_pose", False):
+            raise ValueError(f"target_pose=true, but the model of {ckpt} has no target pose input")
     else:
         model = hydra.utils.instantiate(cfg.model).to(cfg.device)
 

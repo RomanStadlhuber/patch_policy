@@ -139,7 +139,8 @@ class TrajectorySlicerDataset(Dataset):
     chunked_actions: bool = False
         the dataset stores one finished action chunk per frame, (T, H, A). The action
         of a slice is then the chunk of the window's last frame, returned as is: no
-        slicing and no padding. The other streams do not change.
+        slicing and no padding. A "target" stream is also that of the window's last
+        frame only. The other streams do not change.
 
     Goal conditioning is not handled here: any goal tensor the dataset returns
     is carried through unchanged. The argument only_sample_tail is recorded on
@@ -225,10 +226,13 @@ class TrajectorySlicerDataset(Dataset):
         else:
             action_end = min(idx_end - 1 + self.action_window, T)
             action_frames = range(idx_start, action_end)
+        stream_frames = {"action": action_frames}
+        if self.chunked_actions:
+            stream_frames["target"] = action_frames  # of the current frame only
         sample = self.dataset.get_frames(
             idx_episode,
             range(idx_start, idx_end),
-            stream_frames={"action": action_frames},
+            stream_frames=stream_frames,
             skip=skip,
         )
         act = sample["action"]
@@ -240,14 +244,16 @@ class TrajectorySlicerDataset(Dataset):
             if not self.chunked_actions:
                 act = utils.inference.repeat_start_to_length(act, self.window + self.action_window - 1, dim=0)
             for name, value in sample.items():
-                if name == "action":
+                if name in ("action", "target"):
                     continue
                 values[name] = utils.inference.repeat_start_to_length(value, self.window, dim=0)
         else:
             for name, value in sample.items():
-                if name == "action":
+                if name in ("action", "target"):
                     continue
                 values[name] = value
+        if "target" in sample:
+            values["target"] = sample["target"][0]
 
         if self.chunked_actions:
             act = act[0]

@@ -37,7 +37,7 @@ from training.checkpoint import resume, save_model, save_snapshot
 from training.data import embed_and_split, make_loaders
 from training.env_rules import best_score, check_eval_config, eval_score
 from training.epoch import make_lr_scheduler, test_epoch, train_epoch
-from training.rollout import evaluate, log_rollout, make_goal_fn, wait_for_others
+from training.rollout import evaluate, log_rollout, make_goal_fn, make_target_fn, wait_for_others
 from utils.metrics_logger import MetricsLogger
 from utils.ram_limit import limit_ram
 from utils.video import VideoRecorder
@@ -84,6 +84,7 @@ def main(cfg):
     train_data, test_data, precompute_s = embed_and_split(cfg, dataset, encoder, accelerator)
     train_loader, test_loader = make_loaders(cfg, train_data, test_data, accelerator, start_epoch)
     goal_fn = make_goal_fn(cfg, dataset, encoder)
+    target_fn = make_target_fn(cfg, dataset)
     # train_data and test_data hold the embeddings now, and goal_fn has its goals,
     # so free the prefetched raw episodes for the rest of the run
     if cfg.get("precompute_embeddings", True) and getattr(dataset, "prefetch", False):
@@ -121,6 +122,7 @@ def main(cfg):
         goal_fn,
         video,
         data_step_rate_hz=getattr(dataset, "step_rate_hz", None),
+        target_fn=target_fn,
     )
 
     # ---------------------------------------------------------------- training
@@ -192,7 +194,13 @@ def main(cfg):
     model.eval()  # the last epoch leaves the model in training mode, with dropout on
     step = cfg.epochs * steps_per_epoch
     start = time.perf_counter()
-    results = rollouts(cfg.epochs, cfg.num_final_evals, cfg.get("final_inference_steps", 100))
+    # only the final evaluation uses target_mode, the evaluations during training use the goal image
+    results = rollouts(
+        cfg.epochs,
+        cfg.num_final_evals,
+        cfg.get("final_inference_steps", 100),
+        target_mode=cfg.get("target_mode", "image"),
+    )
     metrics_logger.log_scalars({"time/final_eval_s": time.perf_counter() - start}, step=step, epoch=cfg.epochs)
     wait_for_others(accelerator, "final eval_on_env")
 
