@@ -85,7 +85,7 @@ class ProDMP:
         Returns:
             w: (..., 6, num_weights + 1), the shape weights and then the goal of each dimension.
         """
-        # no ridge term: the default of the library (1e-9) is as large as the smallest basis functions
+        # no ridge term: the default of the library (1e-9) changes the weights and increases the fit error
         params = self.mp.learn_mp_params_from_trajs(trajs=_position_rotvec(chunk), reg=0.0, **self._conditions(start))[
             "params"
         ]
