@@ -1280,6 +1280,15 @@ wheels = [
 ]
 
 [[package]]
+name = "mp-pytorch"
+version = "0.1.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/64/b64783a20ad184a36ca8c46b8cc63a1db31bbdbe780368aeb5f76b92b85c/mp_pytorch-0.1.4.tar.gz", hash = "sha256:e276623453b0267ecf687d190c465d2200b08e99e632126b923834aed472e366", size = 50031, upload-time = "2023-11-06T14:09:50.046Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/7a/62485f8ad7c8767de58c037165ccbc0f50653ddd491031b5874796320435/mp_pytorch-0.1.4-py3-none-any.whl", hash = "sha256:793c876ef49a1547ac579d628f03d8370a0b4c61362e12920fc2ef3f7a32ee4e", size = 59889, upload-time = "2023-11-06T14:09:48.349Z" },
+]
+
+[[package]]
 name = "mpmath"
 version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1598,6 +1607,7 @@ dependencies = [
     { name = "imageio" },
     { name = "imageio-ffmpeg" },
     { name = "matplotlib" },
+    { name = "mp-pytorch" },
     { name = "numpy" },
     { name = "omegaconf" },
     { name = "opencv-python" },
@@ -1605,6 +1615,7 @@ dependencies = [
     { name = "prettytable" },
     { name = "pygame" },
     { name = "pymunk" },
+    { name = "pypose" },
     { name = "pyyaml" },
     { name = "scikit-image" },
     { name = "scikit-learn" },
@@ -1671,6 +1682,7 @@ requires-dist = [
     { name = "imageio-ffmpeg", specifier = "==0.4.9" },
     { name = "lxml", marker = "extra == 'cube'", specifier = "==5.3.1" },
     { name = "matplotlib", specifier = "==3.9.4" },
+    { name = "mp-pytorch", specifier = "==0.1.4" },
     { name = "mujoco", marker = "extra == 'cube'", specifier = "==3.2.7" },
     { name = "mujoco", marker = "extra == 'libero'", specifier = "==3.2.7" },
     { name = "numpy", specifier = "==1.26.4" },
@@ -1682,6 +1694,7 @@ requires-dist = [
     { name = "pybullet", marker = "extra == 'blockpush'", specifier = "==3.2.7" },
     { name = "pygame", specifier = "==2.5.2" },
     { name = "pymunk", specifier = "==6.8.0" },
+    { name = "pypose", specifier = "==0.9.5" },
     { name = "pyyaml", specifier = "==6.0.1" },
     { name = "robosuite", marker = "extra == 'libero'", specifier = "==1.4.1" },
     { name = "scikit-image", specifier = "==0.24.0" },
@@ -2108,6 +2121,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/46/3a/31fd28064d016a2182584d579e033ec95b809d8e220e74c4af6f0f2e8842/pyparsing-3.1.2.tar.gz", hash = "sha256:a1bac0ce561155ecc3ed78ca94d3c9378656ad4c94c1270de543f621420f94ad", size = 889571, upload-time = "2024-03-06T07:25:54.246Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9d/ea/6d76df31432a0e6fdf81681a895f009a4bb47b3c39036db3e1b528191d52/pyparsing-3.1.2-py3-none-any.whl", hash = "sha256:f9db75911801ed778fe61bb643079ff86601aca99fcae6345aa67292038fb742", size = 103245, upload-time = "2024-03-06T07:25:50.845Z" },
+]
+
+[[package]]
+name = "pypose"
+version = "0.9.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+    { name = "torch" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/12/13/61d469b89065763ba03d62b7947d0316dac08db587a0369a0f9cbe6b4fab/pypose-0.9.5.tar.gz", hash = "sha256:653d82dbf599270ab075948cef26ef887022640e11d7f09a13b2b5b270a40227", size = 130705, upload-time = "2026-04-12T23:08:32.552Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/94/2ccc00b389f459215f44f55a58dec233efef3c4e3381c28a2178f1746625/pypose-0.9.5-py3-none-any.whl", hash = "sha256:ba9e8babbf5b54b1d54168fb030458d8ef84e66f7d5d013d5263eec27b70bed1", size = 144189, upload-time = "2026-04-12T23:08:31.254Z" },
 ]
 
 [[package]]
