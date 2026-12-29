@@ -51,9 +51,9 @@ def embed_and_split(cfg, dataset, encoder, accelerator):
     if use_file_cache:
         # split after embedding: the split only sees len(dataset) and the task ids,
         # which are unchanged, so a given seed picks the same episodes either way
-        train_data, test_data = _split(cfg, _embed_to_files(cfg, dataset, encoder))
+        train_data, test_data = split(cfg, _embed_to_files(cfg, dataset, encoder))
     else:
-        train_data, test_data = _split(cfg, dataset)
+        train_data, test_data = split(cfg, dataset)
         if cfg.get("precompute_embeddings", True):
             # the embeddings live in host RAM, not VRAM, and dominate it: fp16 halves
             # that at no cost to the conditioning features of a frozen encoder
@@ -69,7 +69,8 @@ def embed_and_split(cfg, dataset, encoder, accelerator):
     return train_data, test_data, seconds
 
 
-def _split(cfg, dataset):
+def split(cfg, dataset):
+    """(train_data, test_data): the episodes of the run. The same config gives the same split."""
     return split_traj_datasets(
         dataset,
         train_fraction=cfg.train_fraction,

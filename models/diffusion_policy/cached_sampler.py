@@ -70,11 +70,20 @@ class CachedSampler(nn.Module):
 
     @torch.inference_mode(False)  # the graphs fail when inference and normal mode take turns
     @torch.no_grad()
-    def forward(self, noise: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
-        """noise: (B, T, action_dim), cond: (B, S, cond_dim). Returns the normalized actions."""
+    def forward(self, noise: torch.Tensor, cond: torch.Tensor, target: torch.Tensor | None = None) -> torch.Tensor:
+        """noise: (B, T, action_dim), cond: (B, S, cond_dim). Returns the normalized actions.
+
+        target: (B, 9) target pose input, None: no target. Only for a network with this input.
+        """
         x = noise.clone()  # a normal tensor, also when the caller is in inference mode
         patch_kv = self._encode(cond.to(self.dtype))
+        # the part of the action tokens that is the same in every step: (B, 1, n_emb)
+        target_emb = None
+        if getattr(self.net, "target_emb", None) is not None:
+            target_emb = self.net.embed_target(target, noise.shape[0])
         for coefficients, time_kv, time_emb in self.schedule:
+            if target_emb is not None:
+                time_emb = time_emb + target_emb
             x = self._step(x, coefficients, time_kv, time_emb, patch_kv)
             if self.eta > 0:
                 x = x + coefficients[4] * torch.randn_like(x)

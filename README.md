@@ -218,6 +218,23 @@ Some options are not in the file, because they are off by default. Add them with
 [`utils/pose_chunks.py`](./utils/pose_chunks.py) describes the format. `python scripts/replay_check.py` replays the demos
 in this format without a policy.
 
+#### Target pose as a goal
+
+With `target_pose=true`, the policy gets a second, optional goal: where the gripper should go next, seen from the
+gripper. In the demos, this is the measured pose at the next change of the gripper command, or the last pose.
+In training, each sample gets the goal image only, the target only, or both.
+
+`target_mode` selects the goal of the final evaluation: `image`, `target` or `both`. The rollouts use the mean
+target poses of the training demos of each task. `target_shift=[x,y,z]` (metres, base axes) moves the first
+target. The run folder gets `targets_<epoch>.json` with the shift, the first target, the gripper path and the step
+of the first gripper switch of each episode. See [`utils/target_pose.py`](./utils/target_pose.py).
+
+```
+python train_policy.py env=libero_goal_pose_chunks target_pose=true
+python train_policy.py env=libero_goal_pose_chunks target_pose=true target_mode=target \
+    load_path=/path/to/model_final.pt epochs=0
+```
+
 ### Fewer demos and snapshots
 
 These options are in `configs/env/libero_goal_pose_chunks.yaml`. Add them with a plus sign for other environments.

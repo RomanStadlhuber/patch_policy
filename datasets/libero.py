@@ -11,6 +11,7 @@ from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
 from utils.pose_chunks import encode_chunks, pose7_to_matrix
+from utils.target_pose import switch_frames, target_frames, target_input, task_targets
 
 
 def commanded_poses(eef: np.ndarray, actions: np.ndarray) -> np.ndarray:
@@ -55,6 +56,7 @@ class LiberoGoalDataset(TrajectoryDataset):
     #   original: the recorded commands, (T, 7)
     #   pose_chunk: one chunk of commanded poses per frame, relative to the measured pose,
     #       (T, horizon, 10), see utils/pose_chunks.py. window: observation steps, a chunk starts at the first
+    # target_pose: a second goal stream, the target pose seen from the gripper, (T, 9), see utils/target_pose.py
     def __init__(
         self,
         data_directory,
@@ -63,6 +65,7 @@ class LiberoGoalDataset(TrajectoryDataset):
         action_format: str = "original",
         horizon: int = 16,
         window: int = 2,
+        target_pose: bool = False,
     ):
         if action_format not in ("original", "pose_chunk"):
             raise ValueError(f"action_format must be original or pose_chunk, got {action_format}")
@@ -107,6 +110,12 @@ class LiberoGoalDataset(TrajectoryDataset):
             self.states.append(torch.from_numpy(state))
             self.actions.append(torch.from_numpy(act))
 
+        # before the actions change their format below: the gripper command is the last action dim
+        self.targets = None
+        if target_pose:
+            self.grippers = [act[:, 6].numpy() for act in self.actions]
+            self.targets = self._demo_targets()
+
         # pad state dimension to same length for linear probe diagnostics
         MAX_DIM = 128
         for i in range(len(self.states)):
@@ -135,6 +144,27 @@ class LiberoGoalDataset(TrajectoryDataset):
             last_obs = self.get_frames(i, [-1])["obs"]  # 1 V C H W
             goals.append(last_obs)
         self.goals = goals
+
+    def _demo_targets(self) -> list[torch.Tensor]:
+        """(T, 9) per demo. Prints the ignored gripper switches of each task."""
+        targets = []
+        ignored = dict.fromkeys(range(len(self.task_names)), 0)
+        for task_id, eef, gripper in zip(self.task_ids, self.eef, self.grippers):
+            switches, n_ignored = switch_frames(gripper)
+            ignored[task_id] += n_ignored
+            poses = pose7_to_matrix(eef[target_frames(len(eef), switches)])
+            targets.append(torch.from_numpy(target_input(eef, poses)).float())
+        for task_id, n_ignored in ignored.items():
+            print(f"target_pose: {self.task_names[task_id].name}: ignored {n_ignored} reversed gripper switches")
+        return targets
+
+    def get_task_targets(self, indices: Sequence[int]) -> list[np.ndarray]:
+        """The mean target poses (K, 4, 4) of each task, from the demos `indices`."""
+        result = []
+        for task_id in range(len(self.task_names)):
+            demos = [i for i in indices if self.task_ids[i] == task_id]
+            result.append(task_targets([self.eef[i] for i in demos], [self.grippers[i] for i in demos]))
+        return result
 
     def __len__(self):
         return len(self.demos)
@@ -165,6 +195,8 @@ class LiberoGoalDataset(TrajectoryDataset):
 
         if "action" not in skip:
             sample["action"] = self.actions[idx][frames_for("action", frames, stream_frames)]
+        if "target" not in skip and self.targets is not None:
+            sample["target"] = self.targets[idx][frames_for("target", frames, stream_frames)]
         if "goal" not in skip and self.goals is not None:
             task_idx = idx // 50
             sample["goal"] = self.goals[task_idx].repeat(len(frames), 1, 1, 1, 1)

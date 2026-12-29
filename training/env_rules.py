@@ -10,6 +10,8 @@ Its rollouts are split by task, and each task has its own goal image.
 
 from typing import NamedTuple
 
+from utils.target_pose import TARGET_MODES
+
 # (progress, success) keys in the `info` of a finished episode. The success value
 # judges a checkpoint. An environment without an entry here reports no metrics,
 # and the average reward judges its checkpoints.
@@ -71,6 +73,21 @@ def check_eval_config(cfg) -> None:
             f"use_image_goal: env '{cfg.env.gym.id}' has no goal images for the rollouts. "
             "An environment with goal images sets env.num_tasks."
         )
+    _check_target_config(cfg)
+
+
+def _check_target_config(cfg) -> None:
+    target_mode = cfg.get("target_mode", "image")
+    if target_mode not in TARGET_MODES:
+        raise ValueError(f"target_mode must be one of {TARGET_MODES}, got {target_mode}")
+    shift = list(cfg.get("target_shift", [0, 0, 0]))
+    if len(shift) != 3:
+        raise ValueError(f"target_shift must be [x, y, z], got {shift}")
+    if not cfg.get("target_pose", False):
+        if target_mode != "image" or any(shift):
+            raise ValueError("target_mode and target_shift need target_pose=true")
+    elif cfg.env.gym.get("action_format", "original") != "pose_chunk":
+        raise NotImplementedError("target_pose works only with env=libero_goal_pose_chunks")
 
 
 def episode_results(env_id: str, info) -> tuple[list[float], list[float]]:
