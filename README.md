@@ -217,6 +217,7 @@ Some options are not in the file, because they are off by default. Add them with
 `env=libero_goal_pose_chunks` trains on chunks of commanded end-effector poses instead of the recorded actions.
 [`utils/pose_chunks.py`](./utils/pose_chunks.py) describes the format. `python scripts/replay_check.py` replays the demos
 in this format without a policy.
+With `--prodmp`, it compares the chunks with ProDMP curves ([`utils/prodmp.py`](./utils/prodmp.py)) that are fitted to them.
 
 ### Fewer demos and snapshots
 
