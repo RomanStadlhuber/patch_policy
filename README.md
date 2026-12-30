@@ -219,6 +219,10 @@ Some options are not in the file, because they are off by default. Add them with
 in this format without a policy.
 With `--prodmp`, it compares the chunks with ProDMP curves ([`utils/prodmp.py`](./utils/prodmp.py)) that are fitted to them.
 
+With `model.predict=clean`, the policy predicts the clean chunk instead of the noise, and `model.predict=prodmp` adds a ProDMP decoder after the network.
+`init_from=<model_*.pt>` gives such a model its first weights from a model that predicts the noise.
+Each evaluation saves the targets that the controller got to `sent_targets_<tag>.npz`.
+
 ### Fewer demos and snapshots
 
 These options are in `configs/env/libero_goal_pose_chunks.yaml`. Add them with a plus sign for other environments.

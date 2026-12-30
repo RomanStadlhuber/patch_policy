@@ -16,6 +16,8 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.types import RunMode
 from omegaconf import OmegaConf
 
+from models.diffusion_policy.clean_chunk import to_vec7
+from training.data import split_demos
 from utils.normalizer import LinearNormalizer
 
 logger = logging.getLogger(__name__)
@@ -126,6 +128,8 @@ def build_model(cfg, dataset, accelerator):
     # save_model() writes the whole model as one pickled module, so a
     # checkpoint replaces the model outright. It has to be loaded before the
     # setup, or else the normalizer and the optimizer bind to the model object we then discard.
+    if cfg.load_path and cfg.get("init_from", None):
+        raise ValueError("set load_path or init_from, not both")
     if cfg.load_path:
         ckpt = Path(cfg.load_path)
         if not ckpt.is_file():
@@ -136,7 +140,14 @@ def build_model(cfg, dataset, accelerator):
     else:
         model = hydra.utils.instantiate(cfg.model).to(cfg.device)
 
+    if cfg.get("init_from", None):
+        init_from_checkpoint(model, Path(cfg.init_from))
+
     if is_diffusion(cfg):
+        if model.predict != "noise":
+            if getattr(dataset, "action_format", None) != "pose_chunk":
+                raise ValueError(f"predict={model.predict} needs a dataset with action_format pose_chunk")
+            dataset.use_measured_first_pose()
         _set_action_normalizer(cfg, model, dataset)
 
     optimizer = model.configure_optimizers(
@@ -154,8 +165,71 @@ def _set_action_normalizer(cfg, model, dataset) -> None:
     normalizer = LinearNormalizer()
     # optional fit settings, e.g. per (chunk position, dim) limits
     fit_kwargs = OmegaConf.to_container(cfg.get("action_normalizer", None) or OmegaConf.create({}), resolve=True)
-    normalizer.fit(dataset.get_all_actions(), **fit_kwargs)
+    if model.predict == "noise":
+        actions = dataset.get_all_actions()
+    else:  # the 7-value chunks of the training demos
+        train_data, _ = split_demos(cfg, dataset)
+        actions = to_vec7(
+            torch.cat(
+                [
+                    train_data.get_frames(i, range(train_data.get_seq_length(i)), skip=("obs", "goal"))["action"]
+                    for i in range(len(train_data))
+                ]
+            )
+        )
+    normalizer.fit(actions, **fit_kwargs)
     model.set_normalizer(normalizer)
+
+
+def init_from_checkpoint(model, checkpoint: Path) -> None:
+    """Start a clean-chunk model from the averaged weights of a noise model that has 10-value pose chunks.
+
+    The weights go into the network and into its average. The optimizer, the count of the average
+    and the action normalizer stay new.
+    """
+    if model.predict == "noise":
+        raise ValueError("init_from needs model.predict clean or prodmp. Use load_path for the same kind of model")
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"init_from must be a model_<tag>.pt file written by save_model(), got: {checkpoint}")
+    old = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if old.predict != "noise":
+        raise ValueError(f"init_from needs a checkpoint that predicts the noise, got predict={old.predict}")
+    old_weights = old.ema.averaged_model.state_dict()
+    weights = model.noise_pred_net.state_dict()
+    if old_weights.keys() != weights.keys():
+        raise ValueError(f"init_from: layers in only one of the models: {sorted(old_weights.keys() ^ weights.keys())}")
+
+    table = []  # (layer, action)
+    for name, value in weights.items():
+        source = old_weights[name]
+        if name.startswith("head."):
+            table.append((name, "new"))
+            continue
+        action = "copied"
+        if name == "input_emb.weight" and source.shape[1] == 10 and value.shape[1] == 7:
+            # Columns of [x, y, z, r6, gripper]. For a small rotation vector r, the X column of the
+            # rotation matrix is (1, rz, -ry) and the Y column is (-rz, 1, rx)
+            rx, ry, rz = source[:, 8], -source[:, 5], source[:, 4] - source[:, 6]
+            source = torch.stack([*source[:, :3].unbind(1), rx, ry, rz, source[:, 9]], dim=1)
+            action = "converted"
+        if name == "input_emb.bias" and old_weights["input_emb.weight"].shape[1] == 10:
+            # The dropped columns 3 and 7 are the diagonal values R00 and R11: 1 for a small rotation.
+            # Their constant part goes into the bias
+            identity = torch.tensor([0.0, 0, 0, 1, 0, 0, 0, 1, 0, 0]).expand(old.pred_horizon, -1)
+            value3, value7 = old.normalizer.normalize(identity)[:, [3, 7]].mean(0).to(source)
+            columns = old_weights["input_emb.weight"]
+            source = source + columns[:, 3] * value3 + columns[:, 7] * value7
+            action = "converted"
+        if source.shape != value.shape:
+            raise ValueError(f"init_from: {name} has shape {tuple(source.shape)}, not {tuple(value.shape)}")
+        weights[name] = source
+        table.append((name, action))
+
+    model.noise_pred_net.load_state_dict(weights)
+    model.ema.averaged_model.load_state_dict(model.noise_pred_net.state_dict())
+    print(f"Weights from {checkpoint}:")
+    for name, action in table:
+        print(f"  {action:<10}{name}")
 
 
 def count_parameters(model) -> tuple[int, int]:

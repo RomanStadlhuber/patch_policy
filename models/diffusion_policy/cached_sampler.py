@@ -5,7 +5,7 @@ So their keys and values are computed once per call, and those of the time token
 """
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 import torch.nn as nn
@@ -42,12 +42,14 @@ class CachedSampler(nn.Module):
         self.schedule = []
         self.eta = 0.0
         if compiled:
-            # Two small graphs. To compile the whole loop takes minutes.
+            # Three small graphs, each call uses two of them. To compile the whole loop takes minutes.
             options = dict(mode="reduce-overhead", fullgraph=True)
             encode, step = torch.compile(self._encode, **options), torch.compile(self._step, **options)
+            output = torch.compile(self._output, **options)
             # CUDA graphs reuse their output memory, so keep a copy
             self._encode = lambda *args: encode(*args).clone()
             self._step = lambda *args: step(*args).clone()
+            self._output = lambda *args: output(*args).clone()
 
     @torch.inference_mode(False)
     @torch.no_grad()
@@ -70,12 +72,25 @@ class CachedSampler(nn.Module):
 
     @torch.inference_mode(False)  # the graphs fail when inference and normal mode take turns
     @torch.no_grad()
-    def forward(self, noise: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
-        """noise: (B, T, action_dim), cond: (B, S, cond_dim). Returns the normalized actions."""
+    def forward(
+        self, noise: torch.Tensor, cond: torch.Tensor, to_clean: Callable[[torch.Tensor], torch.Tensor] | None = None
+    ) -> torch.Tensor:
+        """noise: (B, T, action_dim), cond: (B, S, cond_dim). Returns the normalized actions.
+
+        to_clean: None for a network that predicts the noise. Else the network predicts the clean
+        actions, and to_clean turns its output (fp32) into them. It runs outside the compiled graphs.
+        """
         x = noise.clone()  # a normal tensor, also when the caller is in inference mode
         patch_kv = self._encode(cond.to(self.dtype))
         for coefficients, time_kv, time_emb in self.schedule:
-            x = self._step(x, coefficients, time_kv, time_emb, patch_kv)
+            if to_clean is None:
+                x = self._step(x, coefficients, time_kv, time_emb, patch_kv)
+            else:
+                output = self._output(x, time_kv, time_emb, patch_kv)
+                sqrt_a, sqrt_b, sqrt_a_prev, eps_scale, _ = coefficients.unbind()
+                x0 = to_clean(output).clamp(-1, 1)
+                eps = (x - sqrt_a * x0) / sqrt_b  # of the clamped x0
+                x = sqrt_a_prev * x0 + eps_scale * eps
             if self.eta > 0:
                 x = x + coefficients[4] * torch.randn_like(x)
         return x
@@ -92,8 +107,12 @@ class CachedSampler(nn.Module):
         x0 = ((x - sqrt_b * eps) / sqrt_a).clamp(-1, 1)
         return sqrt_a_prev * x0 + eps_scale * eps
 
+    def _output(self, x, time_kv, time_emb, patch_kv):
+        """The output of the network in fp32."""
+        return self._predict_noise(x.to(self.dtype), time_kv, time_emb, patch_kv).float()
+
     def _predict_noise(self, sample, time_kv, time_emb, patch_kv):
-        """The decoder of the network, in eval mode."""
+        """The decoder of the network, in eval mode. It returns what the network predicts."""
         net = self.net
         x = net.input_emb(sample) + time_emb + net.pos_emb[:, : sample.shape[1]]
         for i, layer in enumerate(net.decoder.layers):
