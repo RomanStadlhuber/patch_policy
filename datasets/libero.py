@@ -10,7 +10,7 @@ from datasets.core import TrajectoryDataset, frames_for
 from collections.abc import Collection, Sequence
 
 from datasets.types import Sample, StreamFrames
-from utils.pose_chunks import encode_chunks, pose7_to_matrix
+from utils.pose_chunks import encode_chunks, pose7_to_matrix, pose_to_vec10
 
 
 def commanded_poses(eef: np.ndarray, actions: np.ndarray) -> np.ndarray:
@@ -74,6 +74,7 @@ class LiberoGoalDataset(TrajectoryDataset):
         for task_name in self.task_names:
             self.demos += list(task_name.iterdir())
 
+        self.action_format = action_format
         self.subset_fraction = subset_fraction
         if self.subset_fraction:
             assert 0 < self.subset_fraction <= 1
@@ -135,6 +136,15 @@ class LiberoGoalDataset(TrajectoryDataset):
             last_obs = self.get_frames(i, [-1])["obs"]  # 1 V C H W
             goals.append(last_obs)
         self.goals = goals
+
+    def use_measured_first_pose(self) -> None:
+        """Pose chunks only. In the first frame of a demo, chunk position 0 is the step before the demo,
+        where no command was sent. By default it repeats the first command. This puts the measured
+        pose (the identity) there instead. The gripper value does not change.
+        """
+        identity = torch.from_numpy(pose_to_vec10(np.eye(4), 0.0)).float()
+        for chunks in self.actions:
+            chunks[0, 0, :9] = identity[:9]
 
     def __len__(self):
         return len(self.demos)

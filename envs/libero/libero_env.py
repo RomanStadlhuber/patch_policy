@@ -53,6 +53,7 @@ class LiberoEnv(gym.Env):
         original: `step` takes the action of the simulator (7)
         pose_chunk: `step` takes an absolute gripper pose and the gripper command (10), see target_to_action
     `eef_pose` holds the measured gripper pose after `reset` and after each `step`.
+    With pose_chunk, `info["sim_action"]` of a step is the action (7) that the simulator got.
     """
 
     metadata = {"render_modes": ["rgb_array"]}
@@ -123,6 +124,7 @@ class LiberoEnv(gym.Env):
         if self.action_format == "pose_chunk":
             action = target_to_action(action, self.eef_pose, self.env.robots[0].controller)
         obs, _, done, info = self.env.step(action)
+        info["sim_action"] = action
         done = done or self.steps >= 300
         info["state"] = obs
         self.eef_pose = measured_eef_pose(obs)

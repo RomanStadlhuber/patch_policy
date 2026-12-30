@@ -49,6 +49,7 @@ optim:
   weight_decay: 0.0
 num_workers: 0                      # loader processes. No effect with embedding_cache: file
 load_path: null                     # model_<tag>.pt to load instead of a new model
+init_from: null                     # model_<tag>.pt that gives a new clean or prodmp model its first weights
 save_ckpt: true
 
 # ---------------------------------------------------------------- evaluation
@@ -80,4 +81,8 @@ model:
   num_train_timesteps: 100
   num_inference_steps: ${rollout_inference_steps}
   ddim_eta: ${ddim_eta}
+  # noise: the network predicts the noise. Pose chunks only: clean (the clean chunk) or prodmp
+  # (the clean chunk, then the ProDMP decoder)
+  predict: noise
+  prodmp_weights: 3                 # shape weights of the ProDMP decoder
   timestep_spacing: trailing

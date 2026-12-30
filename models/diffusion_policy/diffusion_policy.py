@@ -1,11 +1,13 @@
 from typing import Literal
 from collections.abc import Sequence
+import functools
 import math
 import operator
 import torch
 import torch.nn as nn
 from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 from .cached_sampler import CachedSampler
+from .clean_chunk import ProDMPDecoder, to_vec7, to_vec10
 from .diffusion_ema import EMAModel
 from utils.normalizer import LinearNormalizer
 import einops
@@ -636,6 +638,9 @@ class ConditionalUnet1D(nn.Module):
 
 
 class DiffusionPolicy(nn.Module):
+    # what the network predicts. Checkpoints from before this attribute predict the noise
+    predict = "noise"
+
     def __init__(
         self,
         obs_dim: int,
@@ -661,8 +666,18 @@ class DiffusionPolicy(nn.Module):
         ddim_eta: float = 0.0,
         timestep_spacing: Literal["leading", "trailing", "linspace"] = "trailing",
         extra_output_steps: int = 0,  # predicted steps to return after the action_horizon
+        # "noise", "clean" (the clean pose chunk), or "prodmp" (the clean chunk, then the ProDMP decoder)
+        predict: Literal["noise", "clean", "prodmp"] = "noise",
+        prodmp_weights: int = 3,  # shape weights of the decoder
     ):
         super().__init__()
+        if predict not in ("noise", "clean", "prodmp"):
+            raise ValueError(f"predict must be noise, clean or prodmp, got {predict}")
+        if predict != "noise" and act_dim != 10:
+            raise ValueError(f"predict={predict} needs pose chunks with act_dim 10, got {act_dim}")
+        self.predict = predict
+        # values of one step inside the network: clean chunks have a rotation vector
+        chunk_dim = act_dim if predict == "noise" else 7
         output_end = obs_horizon - 1 + action_horizon + extra_output_steps
         assert output_end <= pred_horizon, f"the output ends at step {output_end} > pred_horizon {pred_horizon}"
         self.extra_output_steps = extra_output_steps
@@ -693,8 +708,8 @@ class DiffusionPolicy(nn.Module):
         # ).cuda()
         ##################### jay transformer #####################
         self.noise_pred_net = TransformerForDiffusion(
-            input_dim=self.action_dim,
-            output_dim=self.action_dim,
+            input_dim=chunk_dim,
+            output_dim=chunk_dim,
             horizon=pred_horizon,
             n_obs_steps=obs_horizon,
             cond_dim=self.obs_dim,
@@ -710,6 +725,9 @@ class DiffusionPolicy(nn.Module):
             n_patches=n_patches * views,
         ).cuda()
         #############################################################
+        # after the network: the same initial weights with and without the decoder
+        if predict == "prodmp":
+            self.prodmp_decoder = ProDMPDecoder(prodmp_weights, pred_horizon)
         # DDIM trains like DDPM, but can sample with a subset of the training timesteps
         self.noise_scheduler = DDIMScheduler(
             num_train_timesteps=num_train_timesteps,
@@ -718,8 +736,7 @@ class DiffusionPolicy(nn.Module):
             beta_schedule="squaredcos_cap_v2",
             # clip output to [-1,1] to improve stability
             clip_sample=True,
-            # our network predicts noise (instead of denoised action)
-            prediction_type="epsilon",
+            prediction_type="epsilon" if predict == "noise" else "sample",
             # "trailing" starts sampling at the noisiest timestep at low step counts
             timestep_spacing=timestep_spacing,
         )
@@ -786,9 +803,13 @@ class DiffusionPolicy(nn.Module):
         obs_seq: torch.Tensor,
         goal_seq: torch.Tensor | None,
         action_seq: torch.Tensor | None,
+        start: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
+        """start: only for sampling with predict=prodmp. (N, 9 or 10) the last pose target that was sent,
+        relative to the pose measured now. None: no target was sent yet, the measured pose.
+        """
         if action_seq is None:
-            return self._predict(obs_seq, goal_seq, action_seq)
+            return self._predict(obs_seq, goal_seq, start)
 
         return self._update(obs_seq, goal_seq, action_seq)
 
@@ -830,7 +851,10 @@ class DiffusionPolicy(nn.Module):
 
         # --- Prepare actions and noise ---
         assert action_seq is not None
-        naction = self.normalize_data(action_seq).to(device).to(next(self.noise_pred_net.parameters()).dtype)
+        if self.predict != "noise":
+            action_seq = to_vec7(action_seq.to(device).float())
+        clean = self.normalize_data(action_seq).to(device)
+        naction = clean.to(next(self.noise_pred_net.parameters()).dtype)
         B = naction.shape[0]
         noise = torch.randn_like(naction, device=device)
 
@@ -838,12 +862,26 @@ class DiffusionPolicy(nn.Module):
 
         noisy_actions = self.noise_scheduler.add_noise(naction, noise, timesteps)
 
-        # predict noise (pass the full obs_cond)
-        noise_pred = self.noise_pred_net(noisy_actions, timesteps, cond=obs_cond)
+        # predict noise, or the clean chunk (pass the full obs_cond)
+        output = self.noise_pred_net(noisy_actions, timesteps, cond=obs_cond)
 
-        loss = nn.functional.mse_loss(noise_pred, noise)
+        if self.predict == "noise":
+            loss = nn.functional.mse_loss(output, noise)
+        else:
+            # chunk position 0 is the command of the step before, where the decoder starts
+            prediction = self._clean_chunk(output.float(), start=action_seq[:, 0, :6])
+            loss = nn.functional.mse_loss(prediction, clean)
         loss_dict = {"total_loss": loss.detach().cpu().item()}
         return None, loss, loss_dict
+
+    def _clean_chunk(self, output: torch.Tensor, start: torch.Tensor) -> torch.Tensor:
+        """The normalized clean chunk (B, T, 7) from the network output. start: (B, 6), not normalized."""
+        if self.predict == "clean":
+            return output
+        pose = self.prodmp_decoder(self.unnormalize_data(output)[..., :6], start)
+        # the normalizer works on whole steps. The gripper value does not go through the decoder
+        pose = self.normalize_data(torch.cat([pose, output[..., 6:]], dim=-1))[..., :6]
+        return torch.cat([pose, output[..., 6:]], dim=-1)
 
     def normalize_data(self, data: torch.Tensor) -> torch.Tensor:
         return self.normalizer.normalize(data)
@@ -855,7 +893,7 @@ class DiffusionPolicy(nn.Module):
         self,
         obs_seq: torch.Tensor,
         goal_seq: torch.Tensor | None,
-        action_seq: torch.Tensor | None,
+        start: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, float]]:
 
         device = self.noise_pred_net.device
@@ -890,14 +928,24 @@ class DiffusionPolicy(nn.Module):
         self.ema_noise_pred_net = self.ema.averaged_model
         B = obs_cond.shape[0]
         noisy_action = torch.randn(
-            (B, self.pred_horizon, self.action_dim), device=device, dtype=next(self.noise_pred_net.parameters()).dtype
+            (B, self.pred_horizon, self.noise_pred_net.input_emb.in_features),
+            device=device,
+            dtype=next(self.noise_pred_net.parameters()).dtype,
         )
-        naction = self._get_sampler()(noisy_action, obs_cond)
+        to_clean = None
+        if self.predict != "noise":
+            if start is None:  # the measured pose, seen from itself
+                start = torch.tensor([0, 0, 0, 1, 0, 0, 0, 1, 0], device=device).expand(B, -1)
+            start = to_vec7(start.to(device).float())[:, :6]
+            to_clean = functools.partial(self._clean_chunk, start=start)
+        naction = self._get_sampler()(noisy_action, obs_cond, to_clean)
         action_pred = self.unnormalize_data(naction)
-        start = self.obs_horizon - 1
+        if self.predict != "noise":
+            action_pred = to_vec10(action_pred)
+        first = self.obs_horizon - 1
         # checkpoints from before this attribute do not have it
-        end = start + self.action_horizon + getattr(self, "extra_output_steps", 0)
-        action = action_pred[:, start:end, :]
+        end = first + self.action_horizon + getattr(self, "extra_output_steps", 0)
+        action = action_pred[:, first:end, :]
         # action = action_pred[:, :self.action_horizon, :]
         return action, None, None
 

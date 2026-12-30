@@ -10,10 +10,11 @@ import hydra
 import numpy as np
 import torch
 
+from datasets.libero import commanded_poses
 from envs.venv import SubprocVectorEnv
 from training.build import is_diffusion
 from training.env_rules import episode_results, rollout_batches, rollout_metrics, score_name
-from utils.pose_chunks import chunk_targets
+from utils.pose_chunks import chunk_targets, pose7_to_matrix, pose_to_vec10
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,9 @@ def evaluate(
     inference_steps: number of denoising steps, or a list of timesteps.
     data_step_rate_hz: control steps per second of the training data. Pose chunks need
         simulators with the same rate.
-    Returns (avg_reward, completion_ids, progress, success), the last three with one entry per episode.
+    Returns (avg_reward, completion_ids, progress, success, sent). completion_ids, progress and success
+    have one entry per episode. sent: only for pose chunks, else empty. For each episode the targets
+    that the controller got (steps, 4, 4) and the step of the first success (-1: none).
     """
     if is_diffusion(cfg):
         # denoising steps for rollouts. Set on the model object in use, so it
@@ -91,7 +94,7 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
     use_diffusion = is_diffusion(cfg)
     pose_chunks = uses_pose_chunks(cfg)
     total_rewards = 0
-    completion_ids, progress, success = [], [], []
+    completion_ids, progress, success, sent = [], [], [], []
     # also for environments that seed each batch again: the others keep this RNG
     env.seed([cfg.seed + i for i in range(cfg.num_envs)])
     batches = rollout_batches(cfg, num_evals)
@@ -107,12 +110,21 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
         goal = einops.repeat(goal, "... -> N T ...", N=cfg.num_envs, T=cfg.eval_window_size)
         if pose_chunks:
             eef_pose = np.stack(env.get_env_attr("eef_pose"))  # N 7, measured
+            sent_poses = []  # per step (N, 4, 4): the targets after the action limits of the controller
+            first_success = np.full(cfg.num_envs, -1)
         predictions = []  # VQ-BeT: the action chunks of the last steps
         done, total_reward = np.array([False]), 0
         while not done.all():
             obs = torch.stack(tuple(obs_stack)).float().to(cfg.device)
             obs = einops.rearrange(obs, "T N P E -> N T P E")
-            action, _, _ = model(obs, goal, None)
+            policy_inputs = {}
+            if pose_chunks and use_diffusion:
+                # the last sent target, seen from the pose measured now. None at the start of an episode
+                if sent_poses:
+                    relative = np.linalg.inv(pose7_to_matrix(eef_pose)) @ sent_poses[-1]
+                    start = pose_to_vec10(relative, np.zeros(cfg.num_envs))
+                    policy_inputs["start"] = torch.as_tensor(start, dtype=torch.float32, device=cfg.device)
+            action, _, _ = model(obs, goal, None, **policy_inputs)
             if use_diffusion:
                 # N, n_action_steps, A: the actions for t .. t + n_action_steps - 1
                 chunk = action.cpu().detach().numpy()
@@ -124,20 +136,39 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
             for env_action in env_actions:
                 raw_obs, reward, done, info = env.step(env_action)
                 obs_stack.append(embed(raw_obs))
+                if pose_chunks:
+                    sim_actions = np.stack([x["sim_action"] for x in info])
+                    sent_poses.append(commanded_poses(eef_pose, sim_actions))
+                    eef_pose = np.stack([x["eef_pose"] for x in info])
+                    succeeded = np.array([bool(x["all_completions_ids"]) for x in info])
+                    first_success[succeeded & (first_success < 0)] = len(sent_poses) - 1
                 if video.enabled:
                     video.record(info[0]["image"])
                 total_reward += reward.sum()
                 if done.all():
                     break
-            if pose_chunks:
-                eef_pose = np.stack([x["eef_pose"] for x in info])
+        if pose_chunks:
+            sent += list(zip(np.stack(sent_poses, axis=1), first_success.tolist()))
         total_rewards += total_reward
         batch_progress, batch_success = episode_results(cfg.env.gym.id, info)
         progress += batch_progress
         success += batch_success
         completion_ids += [info[i]["all_completions_ids"] for i in range(len(info))]
         video.save(f"eval_{epoch}_{video_name}.mp4")
-    return total_rewards / num_evals, completion_ids, progress, success
+    return total_rewards / num_evals, completion_ids, progress, success, sent
+
+
+def save_sent_targets(path: Path, sent: list) -> None:
+    """Write the `sent` result of `evaluate` to an npz file.
+
+    poses: (episodes, steps, 4, 4), NaN after the end of a shorter episode. lengths: the steps of
+    each episode. first_success: the step of the first success of each episode, -1 without one.
+    """
+    lengths = np.array([len(poses) for poses, _ in sent])
+    padded = np.full((len(sent), lengths.max(), 4, 4), np.nan, dtype=np.float32)
+    for row, (poses, _) in zip(padded, sent):
+        row[: len(poses)] = poses
+    np.savez_compressed(path, poses=padded, lengths=lengths, first_success=[step for _, step in sent])
 
 
 def _temporal_ensemble(action, predictions: list, window: int) -> np.ndarray:
@@ -168,10 +199,13 @@ def log_rollout(
     reward_history: list,
 ):
     """Log the results of `evaluate` and add them to the histories. Returns (avg_reward, metrics)."""
-    avg_reward, completion_ids, progress, success = results
+    avg_reward, completion_ids, progress, success, sent = results
     reward_history.append(avg_reward)
     with open(completion_file, "wb") as fp:
         pickle.dump(completion_ids, fp)
+    if sent:  # completion_idx_<tag>.json -> sent_targets_<tag>.npz
+        name = completion_file.stem.replace("completion_idx", "sent_targets")
+        save_sent_targets(completion_file.with_name(f"{name}.npz"), sent)
     metrics_logger.log_scalars({"rollout/avg_reward": avg_reward}, step=step, epoch=epoch)
     metrics = rollout_metrics(cfg.env.gym.id, progress, success)
     if metrics is not None:
