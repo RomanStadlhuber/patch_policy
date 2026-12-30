@@ -212,6 +212,14 @@ def init_from_checkpoint(model, checkpoint: Path) -> None:
             rx, ry, rz = source[:, 8], -source[:, 5], source[:, 4] - source[:, 6]
             source = torch.stack([*source[:, :3].unbind(1), rx, ry, rz, source[:, 9]], dim=1)
             action = "converted"
+        if name == "input_emb.bias" and old_weights["input_emb.weight"].shape[1] == 10:
+            # The dropped columns 3 and 7 are the diagonal values R00 and R11: 1 for a small rotation.
+            # Their constant part goes into the bias
+            identity = torch.tensor([0.0, 0, 0, 1, 0, 0, 0, 1, 0, 0]).expand(old.pred_horizon, -1)
+            value3, value7 = old.normalizer.normalize(identity)[:, [3, 7]].mean(0).to(source)
+            columns = old_weights["input_emb.weight"]
+            source = source + columns[:, 3] * value3 + columns[:, 7] * value7
+            action = "converted"
         if source.shape != value.shape:
             raise ValueError(f"init_from: {name} has shape {tuple(source.shape)}, not {tuple(value.shape)}")
         weights[name] = source
