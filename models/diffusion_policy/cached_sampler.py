@@ -42,7 +42,7 @@ class CachedSampler(nn.Module):
         self.schedule = []
         self.eta = 0.0
         if compiled:
-            # Two small graphs. To compile the whole loop takes minutes.
+            # Three small graphs, each call uses two of them. To compile the whole loop takes minutes.
             options = dict(mode="reduce-overhead", fullgraph=True)
             encode, step = torch.compile(self._encode, **options), torch.compile(self._step, **options)
             output = torch.compile(self._output, **options)
