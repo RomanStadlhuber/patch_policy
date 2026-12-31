@@ -3,6 +3,7 @@
 import logging
 import pickle
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
 
 import einops
@@ -12,6 +13,7 @@ import torch
 
 from datasets.libero import commanded_poses
 from envs.venv import SubprocVectorEnv
+from models.diffusion_policy.clean_chunk import ProDMPDecoder, to_vec7, to_vec10
 from training.build import is_diffusion
 from training.env_rules import episode_results, rollout_batches, rollout_metrics, score_name
 from utils.pose_chunks import chunk_targets, pose7_to_matrix, pose_to_vec10
@@ -39,6 +41,37 @@ def uses_pose_chunks(cfg) -> bool:
     return cfg.env.gym.get("action_format", "original") == "pose_chunk"
 
 
+def check_rollout_decoder(cfg, model) -> None:
+    """Fail before the rollouts if `rollout_prodmp_weights` does not fit the run."""
+    if cfg.get("rollout_prodmp_weights") is None:
+        return
+    if not is_diffusion(cfg):
+        raise ValueError("rollout_prodmp_weights needs the Diffusion Policy")
+    if not uses_pose_chunks(cfg):
+        raise ValueError("rollout_prodmp_weights needs pose chunks (action_format pose_chunk)")
+    if model.predict == "prodmp":
+        raise ValueError("rollout_prodmp_weights with predict=prodmp would decode twice")
+    if model.predict != "noise":
+        raise ValueError(f"rollout_prodmp_weights is not tested with predict={model.predict}")
+
+
+def decode_rollout_chunk(decoder, chunk: np.ndarray, start: np.ndarray | None) -> np.ndarray:
+    """Replace the poses of a chunk by the curve of the ProDMP decoder. The gripper values do not change.
+
+    chunk: (N, K, 10), all K predicted steps from the current one on. The curve starts one step
+    before them, at `start`: (N, 10) relative to the pose measured now. None: that pose itself.
+    """
+    chunk = torch.from_numpy(chunk).float()
+    if start is None:
+        start = torch.tensor([0, 0, 0, 1, 0, 0, 0, 1, 0]).expand(len(chunk), -1)
+    else:
+        start = torch.from_numpy(start)
+    start = to_vec7(start[:, :9].float())  # (N, 6)
+    # position 0 of the curve is the start, the value there has no effect on the fit
+    curve = decoder(torch.cat([start[:, None], to_vec7(chunk[..., :9])], dim=1), start)
+    return torch.cat([to_vec10(curve[:, 1:]), chunk[..., 9:]], dim=-1).numpy()
+
+
 def evaluate(
     cfg,
     accelerator,
@@ -60,6 +93,7 @@ def evaluate(
     have one entry per episode. sent: only for pose chunks, else empty. For each episode the targets
     that the controller got (steps, 4, 4) and the step of the first success (-1: none).
     """
+    check_rollout_decoder(cfg, accelerator.unwrap_model(model))
     if is_diffusion(cfg):
         # denoising steps for rollouts. Set on the model object in use, so it
         # also applies to checkpoints loaded through load_path. This also gives
@@ -80,9 +114,27 @@ def evaluate(
                     f"the step rate of the dataset ({data_step_rate_hz} Hz) and of the "
                     f"simulator ({env_step_rate_hz} Hz) must be the same"
                 )
-        return _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals)
+        with _full_chunks(cfg, accelerator.unwrap_model(model)):
+            return _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals)
     finally:
         env.close()
+
+
+@contextmanager
+def _full_chunks(cfg, model):
+    """With the rollout decoder, the model returns all predicted steps, not only the executed ones.
+
+    The model gets its old value back: a saved checkpoint holds the whole model.
+    """
+    if cfg.get("rollout_prodmp_weights") is None:
+        yield
+        return
+    old = getattr(model, "extra_output_steps", 0)
+    model.extra_output_steps = model.pred_horizon - model.obs_horizon + 1 - model.action_horizon
+    try:
+        yield
+    finally:
+        model.extra_output_steps = old
 
 
 @torch.no_grad()
@@ -93,6 +145,8 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
 
     use_diffusion = is_diffusion(cfg)
     pose_chunks = uses_pose_chunks(cfg)
+    prodmp_weights = cfg.get("rollout_prodmp_weights")
+    decoder = None  # built at the first chunk, which gives its length
     total_rewards = 0
     completion_ids, progress, success, sent = [], [], [], []
     # also for environments that seed each batch again: the others keep this RNG
@@ -117,17 +171,23 @@ def _run_rollouts(env, cfg, model, encoder, goal_fn, video, epoch, num_evals):
         while not done.all():
             obs = torch.stack(tuple(obs_stack)).float().to(cfg.device)
             obs = einops.rearrange(obs, "T N P E -> N T P E")
-            policy_inputs = {}
+            start = None
             if pose_chunks and use_diffusion:
                 # the last sent target, seen from the pose measured now. None at the start of an episode
                 if sent_poses:
                     relative = np.linalg.inv(pose7_to_matrix(eef_pose)) @ sent_poses[-1]
                     start = pose_to_vec10(relative, np.zeros(cfg.num_envs))
-                    policy_inputs["start"] = torch.as_tensor(start, dtype=torch.float32, device=cfg.device)
+            policy_inputs = {}
+            if start is not None:
+                policy_inputs["start"] = torch.as_tensor(start, dtype=torch.float32, device=cfg.device)
             action, _, _ = model(obs, goal, None, **policy_inputs)
             if use_diffusion:
                 # N, n_action_steps, A: the actions for t .. t + n_action_steps - 1
                 chunk = action.cpu().detach().numpy()
+                if prodmp_weights is not None:
+                    if decoder is None:
+                        decoder = ProDMPDecoder(prodmp_weights, chunk.shape[1] + 1)
+                    chunk = decode_rollout_chunk(decoder, chunk, start)
                 if pose_chunks:  # absolute targets, the model returns more steps than we execute
                     chunk = chunk_targets(chunk, eef_pose, cfg.action_window_size, cfg.lookahead)
                 env_actions = [chunk[:, t] for t in range(chunk.shape[1])]
