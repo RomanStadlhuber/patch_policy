@@ -43,8 +43,11 @@ def uses_pose_chunks(cfg) -> bool:
 
 def check_rollout_decoder(cfg, model) -> None:
     """Fail before the rollouts if `rollout_prodmp_weights` does not fit the run."""
-    if cfg.get("rollout_prodmp_weights") is None:
+    weights = cfg.get("rollout_prodmp_weights")
+    if weights is None:
         return
+    if type(weights) is not int or weights < 1:
+        raise ValueError(f"rollout_prodmp_weights must be an integer of at least 1, not {weights!r}")
     if not is_diffusion(cfg):
         raise ValueError("rollout_prodmp_weights needs the Diffusion Policy")
     if not uses_pose_chunks(cfg):
