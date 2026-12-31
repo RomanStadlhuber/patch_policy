@@ -221,6 +221,8 @@ With `--prodmp`, it compares the chunks with ProDMP curves ([`utils/prodmp.py`](
 
 With `model.predict=clean`, the policy predicts the clean chunk instead of the noise, and `model.predict=prodmp` adds a ProDMP decoder after the network.
 `init_from=<model_*.pt>` gives such a model its first weights from a model that predicts the noise.
+`rollout_prodmp_weights=3` puts the same decoder behind an unchanged model that predicts the noise, only in the rollouts and without training.
+It makes each predicted chunk a smooth curve that starts at the last sent target.
 Each evaluation saves the targets that the controller got to `sent_targets_<tag>.npz`.
 
 ### Fewer demos and snapshots

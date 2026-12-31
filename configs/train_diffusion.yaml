@@ -63,6 +63,9 @@ num_envs: 10                        # parallel simulators
 rollout_inference_steps: 100        # rollouts during training
 final_inference_steps: 100          # final evaluation
 ddim_eta: 0.0                       # 0.0 samples deterministically
+# pose chunks with predict=noise only. A number: the rollouts replace each predicted chunk by a
+# ProDMP curve with this number of shape weights, which starts at the last sent target. null: off
+rollout_prodmp_weights: null
 
 # ---------------------------------------------------------------- policy
 model:

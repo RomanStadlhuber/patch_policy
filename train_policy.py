@@ -37,7 +37,7 @@ from training.checkpoint import resume, save_model, save_snapshot
 from training.data import embed_and_split, make_loaders
 from training.env_rules import best_score, check_eval_config, eval_score
 from training.epoch import make_lr_scheduler, test_epoch, train_epoch
-from training.rollout import evaluate, log_rollout, make_goal_fn, wait_for_others
+from training.rollout import check_rollout_decoder, evaluate, log_rollout, make_goal_fn, wait_for_others
 from utils.metrics_logger import MetricsLogger
 from utils.ram_limit import limit_ram
 from utils.video import VideoRecorder
@@ -75,6 +75,7 @@ def main(cfg):
     dataset = hydra.utils.instantiate(cfg.dataset)
     encoder = build_encoder(cfg, accelerator)
     model, optimizer = build_model(cfg, dataset, accelerator)
+    check_rollout_decoder(cfg, accelerator.unwrap_model(model))
     state = resume(snapshot_path, model, optimizer, accelerator)
     start_epoch = state["start_epoch"]
     accelerator.wait_for_everyone()
