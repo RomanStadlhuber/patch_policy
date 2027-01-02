@@ -180,6 +180,10 @@ python train_policy.py env=cube
 python train_policy.py env=libero_goal
 ```
 
+To test a saved model, run with `load_path=<path to a model file> epochs=0`. Such a run saves no model file.
+It writes the path, size and SHA-256 of the loaded file to `loaded_model.json`.
+With `save_ckpt=false`, no run writes a `model_<tag>.pt`.
+
 ### Code layout
 
 `train_policy.py` shows the phases of a run in order. Their code is in `training/`:
