@@ -50,7 +50,7 @@ optim:
 num_workers: 0                      # loader processes. No effect with embedding_cache: file
 load_path: null                     # model_<tag>.pt to load instead of a new model
 init_from: null                     # model_<tag>.pt that gives a new clean or prodmp model its first weights
-save_ckpt: true
+save_ckpt: true                     # false: no model_<tag>.pt. load_path with epochs=0 never saves one
 
 # ---------------------------------------------------------------- evaluation
 eval_freq: 10                       # test loss, every N epochs
