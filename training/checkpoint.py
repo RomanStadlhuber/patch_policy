@@ -1,5 +1,7 @@
 """Checkpoints of a run: model_<tag>.pt and the resume snapshot snapshot.pt."""
 
+import hashlib
+import json
 import logging
 from pathlib import Path
 
@@ -14,6 +16,17 @@ def save_model(model, accelerator, save_path: Path, tag) -> None:
         return
     print("model type", type(model))
     torch.save(accelerator.unwrap_model(model), f"{save_path}/model_{tag}.pt")
+
+
+def record_loaded_model(load_path, accelerator, save_path: Path) -> None:
+    """Write loaded_model.json, which names the loaded model file, instead of a copy of the model."""
+    if not accelerator.is_main_process:
+        return
+    path = Path(load_path).resolve()
+    with path.open("rb") as file:
+        sha256 = hashlib.file_digest(file, "sha256").hexdigest()  # reads in blocks
+    record = {"path": str(path), "size": path.stat().st_size, "sha256": sha256}
+    (save_path / "loaded_model.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
 def save_snapshot(

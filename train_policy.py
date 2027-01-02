@@ -6,6 +6,8 @@
 4. train. Each epoch: rollouts, test loss, training steps, snapshot
 5. evaluate the final policy
 
+A run with load_path and epochs=0 only tests a model: it saves no model file.
+
 The code of the phases is in training/. Everything that depends on the
 environment is in training/env_rules.py.
 """
@@ -33,7 +35,7 @@ from training.build import (
     rollout_encoder,
     seed_everything,
 )
-from training.checkpoint import resume, save_model, save_snapshot
+from training.checkpoint import record_loaded_model, resume, save_model, save_snapshot
 from training.data import embed_and_split, make_loaders
 from training.env_rules import best_score, check_eval_config, eval_score
 from training.epoch import make_lr_scheduler, test_epoch, train_epoch
@@ -67,6 +69,14 @@ def main(cfg):
     save_path = Path(os.getcwd())  # the run folder, which hydra made current
     logger.info(f"Run folder (save_path)={save_path}")
     snapshot_path = save_path / "snapshot.pt"
+    load_only = bool(cfg.load_path) and cfg.epochs == 0
+    # resume() would replace the loaded weights with those of the snapshot
+    if load_only and snapshot_path.exists():
+        raise RuntimeError(
+            f"load_path with epochs=0 tests the loaded model, but the run folder has a snapshot: {snapshot_path}. "
+            "Use a new run folder."
+        )
+    save_models = cfg.save_ckpt and not load_only  # the model_<tag>.pt files
     wandb_run_id = init_wandb(cfg, accelerator, snapshot_path)
     print(f"Saving to {save_path}")
     video = VideoRecorder(dir_name=save_path)
@@ -76,6 +86,8 @@ def main(cfg):
     encoder = build_encoder(cfg, accelerator)
     model, optimizer = build_model(cfg, dataset, accelerator)
     check_rollout_decoder(cfg, accelerator.unwrap_model(model))
+    if load_only:
+        record_loaded_model(cfg.load_path, accelerator, save_path)
     state = resume(snapshot_path, model, optimizer, accelerator)
     start_epoch = state["start_epoch"]
     accelerator.wait_for_everyone()
@@ -94,7 +106,7 @@ def main(cfg):
     metrics_history = state["metrics_history"]
     reward_history = state["reward_history"]
     best_eval_metric = state["best_eval_metric"]
-    if start_epoch == 0:
+    if start_epoch == 0 and save_models:
         save_model(model, accelerator, save_path, "init")
     # x-axis of every logged series: optimizer steps done so far. One step per
     # batch, so a resumed run at start_epoch continues on the same step values.
@@ -140,11 +152,10 @@ def main(cfg):
             # save a checkpoint only when this evaluation beats all previous ones
             score = eval_score(cfg.env.gym.id, metrics, avg_reward)
             if score > best_eval_metric:
-                print(
-                    f"Eval metric {score} > prev best {best_eval_metric}, saving ckpt to {save_path}/model_{epoch}.pt"
-                )
+                action = f"saving ckpt to {save_path}/model_{epoch}.pt" if save_models else "no model file is saved"
+                print(f"Eval metric {score} > prev best {best_eval_metric}, {action}")
                 best_eval_metric = score
-                if cfg.save_ckpt:
+                if save_models:
                     save_model(model, accelerator, save_path, epoch)
             else:
                 print(f"Eval metric {score} <= prev best {best_eval_metric}, NOT saving ckpt")
@@ -197,8 +208,11 @@ def main(cfg):
     metrics_logger.log_scalars({"time/final_eval_s": time.perf_counter() - start}, step=step, epoch=cfg.epochs)
     wait_for_others(accelerator, "final eval_on_env")
 
-    print(f"Final eval, always saving ckpt to {save_path}/model_final.pt")
-    save_model(model, accelerator, save_path, "final")
+    if save_models:
+        print(f"Final eval, saving ckpt to {save_path}/model_final.pt")
+        save_model(model, accelerator, save_path, "final")
+    else:
+        print("Final eval done, no model file is saved")
     completion_file = save_path / "completion_idx_final.json"
     log_rollout(cfg, results, completion_file, metrics_logger, step, cfg.epochs, metrics_history, reward_history)
     score = best_score(cfg.env.gym.id, metrics_history, reward_history)
